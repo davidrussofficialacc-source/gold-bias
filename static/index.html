@@ -821,6 +821,7 @@ showTab(localStorage.getItem("tab") || "today");
 // ---- two modes: local server (/api/state) or GitHub Pages (encrypted state.enc, decrypted on the phone)
 const STATIC = window.GB_STATIC === true;
 const REPO = window.GB_REPO || "";
+const STATE_URL = window.GB_STATE_URL || "";
 const b64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
 async function decryptBlob(text, pw) {
   const d = JSON.parse(text);
@@ -851,9 +852,21 @@ async function fetchState() {
   }
   const pw = localStorage.getItem("gb_pw");
   if (!pw) { askPassword(); return null; }
-  const r = await fetch("state.enc?t=" + Date.now(), {cache: "no-store"});
-  if (!r.ok) throw new Error(r.status === 404 ? "no data published yet" : r.status);
-  const text = await r.text();
+  // The Cloudflare copy is updated the moment a run finishes (GitHub Pages takes ~30s more).
+  // "have" lets it answer "nothing new" with an empty reply. Pages is the fallback.
+  let text = null;
+  if (STATE_URL) {
+    try {
+      const r = await fetch(`${STATE_URL}?have=${encodeURIComponent(S && lastIv ? lastIv : "")}`, {cache: "no-store"});
+      if (r.status === 204 && S) return S;
+      if (r.ok) text = await r.text();
+    } catch {}
+  }
+  if (text === null) {
+    const r = await fetch("state.enc?t=" + Date.now(), {cache: "no-store"});
+    if (!r.ok) throw new Error(r.status === 404 ? "no data published yet" : r.status);
+    text = await r.text();
+  }
   // Each publish has a new IV: if it hasn't changed, skip the (deliberately slow) decryption.
   let iv = null; try { iv = JSON.parse(text).iv; } catch {}
   if (S && iv && iv === lastIv) return S;
@@ -902,11 +915,12 @@ async function runRemote(task, btn) {
     const j = await r.json().catch(() => ({}));
     if (!r.ok || !j.ok) throw new Error(j.error || "error " + r.status);
     toast(task === "news" ? "Refreshing news… about 1–2 minutes" : "Making the call… about a minute");
-    // Nothing can be published for ~40s (job start + publish), then check every 6s.
+    // Nothing can be ready for ~25s (job start + the call itself), then check every 4s; with the
+    // Cloudflare copy an unchanged check is an empty reply, so this costs almost nothing.
     const stage = () => { const s = (Date.now() - started) / 1000;
-      if (btn) btn.textContent = s < 25 ? "Making the call…" : s < 75 ? "Publishing…" : "Almost there…"; };
+      if (btn) btn.textContent = s < 25 ? "Making the call…" : s < 60 ? "Publishing…" : "Almost there…"; };
     stage();
-    await new Promise(res => setTimeout(res, 35000));
+    await new Promise(res => setTimeout(res, STATE_URL ? 22000 : 35000));
     while (Date.now() - started < 6 * 60000) {
       stage();
       await load();
@@ -919,7 +933,7 @@ async function runRemote(task, btn) {
         [45000, 90000, 150000].forEach(ms => setTimeout(load, ms));
         return;
       }
-      await new Promise(res => setTimeout(res, 6000));
+      await new Promise(res => setTimeout(res, STATE_URL ? 4000 : 6000));
     }
     toast("Still running. It will appear on the next refresh.");
   } catch (e) {

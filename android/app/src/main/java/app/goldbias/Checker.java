@@ -44,7 +44,8 @@ public final class Checker {
         String pw = p.getString("pw", null);
         if (pw == null) return false;
         try {
-            String blob = fetch(SITE + "state.enc?t=" + System.currentTimeMillis());
+            String blob = fetchState(p.getString("fp", null));
+            if (blob == null) return false;                          // Cloudflare says: nothing new
             String fp = Vault.fingerprint(blob);
             if (fp.equals(p.getString("fp", null))) return false;   // nothing published since last time
 
@@ -86,12 +87,27 @@ public final class Checker {
         }
     }
 
+    /** The encrypted state: the Cloudflare copy first (updated the moment a run finishes; answers 204
+     *  "nothing new" when we already have it), GitHub Pages as the fallback. null = nothing new. */
+    static String fetchState(String haveIv) throws Exception {
+        try {
+            String url = STATE_URL + "?have=" + (haveIv == null ? "" : java.net.URLEncoder.encode(haveIv, "UTF-8"));
+            return fetch(url);
+        } catch (Exception e) {
+            Log.w(TAG, "Cloudflare copy unavailable, using GitHub Pages: " + e);
+            return fetch(SITE + "state.enc?t=" + System.currentTimeMillis());
+        }
+    }
+
+    static final String STATE_URL = "https://gold-bias-trigger.davidrussofficialacc.workers.dev/state";
+
     static String fetch(String url) throws Exception {
         HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
         c.setConnectTimeout(20000);
         c.setReadTimeout(20000);
         c.setUseCaches(false);
         try {
+            if (c.getResponseCode() == 204) return null;
             if (c.getResponseCode() != 200) throw new Exception("HTTP " + c.getResponseCode());
             try (InputStream in = c.getInputStream()) {
                 ByteArrayOutputStream out = new ByteArrayOutputStream();

@@ -8,6 +8,15 @@ preview_urls = false
 [vars]
 REPO = "davidrussofficialacc-source/gold-bias"
 
+# Holds the encrypted app data (state.enc) so the app reads it at once instead of waiting for GitHub Pages.
+[[durable_objects.bindings]]
+name = "STATE"
+class_name = "StateStore"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["StateStore"]
+
 # Every quarter hour (UTC quarter hours are also ET quarter hours). The worker skips most of Saturday.
 [triggers]
 crons = ["*/15 * * * *"]

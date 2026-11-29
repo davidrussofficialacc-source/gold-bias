@@ -20,6 +20,25 @@ ROOT = Path(__file__).parent
 DATA = ROOT / "data"
 
 
+def upload_state(url: str, blob: str, pw: str):
+    """Send the encrypted state to the Cloudflare trigger (signed with the key derived from the app
+    password, the same one the Run buttons use). The app reads it from there at once; GitHub Pages
+    stays the fallback, so a failure here only costs speed."""
+    import hashlib
+    import hmac
+    import time
+    import requests
+    run_key = hashlib.sha256(("gold-bias-run:" + pw).encode()).hexdigest().encode()
+    ts = int(time.time() * 1000)
+    body = blob.encode()
+    sig = hmac.new(run_key, f"state|{ts}|{hashlib.sha256(body).hexdigest()}".encode(), hashlib.sha256).hexdigest()
+    try:
+        r = requests.post(url, data=body, headers={"X-GB-TS": str(ts), "X-GB-SIG": sig}, timeout=20)
+        print(f"uploaded state to Cloudflare: {r.status_code} {r.text.strip()[:80]}")
+    except requests.RequestException as e:
+        print(f"Cloudflare upload failed ({type(e).__name__}); the app will use GitHub Pages")
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--task", default="auto", choices=["auto", "ny", "overnight", "asia", "sunday", "news"])
@@ -27,6 +46,8 @@ def main():
     ap.add_argument("--out", default="publish", help="folder to write the new site into")
     ap.add_argument("--repo", default="", help="owner/name, for the Run-on-GitHub fallback")
     ap.add_argument("--run-url", default="", help="Cloudflare trigger /run URL for the in-app Run buttons")
+    ap.add_argument("--state-url", default="", help="Cloudflare trigger /state URL: the encrypted data is uploaded "
+                                                    "there too, so the app sees it without waiting for GitHub Pages")
     ap.add_argument("--phase", default="all", choices=["all", "fast", "ai"],
                     help="fast: make calls and publish without waiting on the AI; ai: then add the AI news read "
                          "and write-ups and publish again (nothing is published if there's nothing to add)")
@@ -96,14 +117,17 @@ def main():
     (out / "static").mkdir(parents=True)
     page = (ROOT / "static" / "index.html").read_text(encoding="utf-8")
     flag = (f"<script>window.GB_STATIC=true;window.GB_REPO={json.dumps(a.repo)};"
-            f"window.GB_RUN_URL={json.dumps(a.run_url)};</script>")
+            f"window.GB_RUN_URL={json.dumps(a.run_url)};window.GB_STATE_URL={json.dumps(a.state_url)};</script>")
     (out / "index.html").write_text(page.replace("<!--GB_STATIC-->", flag), encoding="utf-8")
     shutil.copy(ROOT / "static" / "manifest.webmanifest", out / "manifest.webmanifest")
     shutil.copy(ROOT / "static" / "sw.js", out / "sw.js")
     for icon in ("icon-192.png", "icon-512.png", "apple-touch-icon.png"):
         shutil.copy(ROOT / "static" / icon, out / "static" / icon)
     (out / ".nojekyll").write_text("")
-    (out / "state.enc").write_text(vault.encrypt(json.dumps(st, default=str).encode(), pw))
+    blob = vault.encrypt(json.dumps(st, default=str).encode(), pw)
+    (out / "state.enc").write_text(blob)
+    if a.state_url:
+        upload_state(a.state_url, blob, pw)
     buf = io.BytesIO()
     with tarfile.open(fileobj=buf, mode="w:gz") as t:
         t.add(DATA, arcname="data")

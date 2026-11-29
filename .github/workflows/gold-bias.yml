@@ -33,12 +33,25 @@ jobs:
         run: git clone --depth 1 --branch pages "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" site || echo "first run"
 
       - uses: actions/setup-python@v5
+        id: py
         with:
           python-version: "3.12"
-          cache: pip
+
+      # The whole installed environment is cached, so runs skip the ~12s install unless requirements change.
+      - uses: actions/cache@v4
+        id: venv
+        with:
+          path: .venv
+          key: venv-${{ runner.os }}-${{ steps.py.outputs.python-version }}-${{ hashFiles('requirements.txt') }}
 
       - name: Install
-        run: pip install -q -r requirements.txt cryptography
+        if: steps.venv.outputs.cache-hit != 'true'
+        run: |
+          python -m venv .venv
+          .venv/bin/pip install -q -r requirements.txt cryptography
+
+      - name: Use the environment
+        run: echo "$GITHUB_WORKSPACE/.venv/bin" >> "$GITHUB_PATH"
 
       - name: Settings from secrets
         env:
@@ -54,6 +67,7 @@ jobs:
           python cloud_run.py --phase fast --task "${{ inputs.task || 'auto' }}" --prev site --out publish
           --repo "${{ github.repository }}"
           --run-url "https://gold-bias-trigger.davidrussofficialacc.workers.dev/run"
+          --state-url "https://gold-bias-trigger.davidrussofficialacc.workers.dev/state"
 
       - name: Push the site
         env:
@@ -66,6 +80,7 @@ jobs:
           python cloud_run.py --phase ai --task "${{ inputs.task || 'auto' }}" --prev publish --out publish-ai
           --repo "${{ github.repository }}"
           --run-url "https://gold-bias-trigger.davidrussofficialacc.workers.dev/run"
+          --state-url "https://gold-bias-trigger.davidrussofficialacc.workers.dev/state"
 
       - name: Push the site again
         continue-on-error: true

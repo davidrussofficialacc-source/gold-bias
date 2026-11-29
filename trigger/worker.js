@@ -6,6 +6,8 @@
 //
 // Secret GH_TOKEN: a fine-grained GitHub token with "Actions: Read and write" on the gold-bias repo only.
 
+import { DurableObject } from "cloudflare:workers";
+
 const WORKFLOW = "gold-bias.yml";
 
 function etParts(date) {
@@ -49,27 +51,69 @@ const ORIGIN = "https://davidrussofficialacc-source.github.io";
 const enc = new TextEncoder();
 const hex = buf => [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, "0")).join("");
 
-async function validSignature(env, task, ts, sig) {
+async function validSignature(env, message, ts, sig) {
   if (!env.RUN_KEY || typeof sig !== "string") return false;
   if (!Number.isFinite(ts) || Math.abs(Date.now() - ts) > 5 * 60 * 1000) return false;
   const key = await crypto.subtle.importKey("raw", enc.encode(env.RUN_KEY), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
-  const want = hex(await crypto.subtle.sign("HMAC", key, enc.encode(`${task}|${ts}`)));
+  const want = hex(await crypto.subtle.sign("HMAC", key, enc.encode(message)));
   if (want.length !== sig.length) return false;
   let diff = 0;
   for (let i = 0; i < want.length; i++) diff |= want.charCodeAt(i) ^ sig.charCodeAt(i);
   return diff === 0;
 }
 
+const CORS = {
+  "Access-Control-Allow-Origin": ORIGIN,
+  "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+  "Access-Control-Allow-Headers": "Content-Type",
+  "Access-Control-Expose-Headers": "X-GB-IV",
+};
+
 function cors(body, status = 200) {
   return new Response(body === null ? null : JSON.stringify(body), {
-    status,
-    headers: {
-      "Access-Control-Allow-Origin": ORIGIN,
-      "Access-Control-Allow-Methods": "POST, OPTIONS",
-      "Access-Control-Allow-Headers": "Content-Type",
-      "Content-Type": "application/json",
-    },
+    status, headers: { ...CORS, "Content-Type": "application/json" },
   });
+}
+
+// ---- encrypted app data, served straight from here so the app doesn't wait ~30s for GitHub Pages.
+// The GitHub run uploads state.enc (already AES-encrypted with the app password) with
+// sig = HMAC(RUN_KEY, `state|${ts}|${sha256(body)}`). Reads return the same encrypted blob that GitHub
+// Pages serves; GET /state?have=<iv> answers 204 when nothing changed, so polling costs almost nothing.
+// A Durable Object keeps it: one strongly consistent copy, so a new upload is visible at once everywhere.
+export class StateStore extends DurableObject {
+  async save(text, ts, iv) {
+    const cur = await this.ctx.storage.get("ts");
+    if (cur && ts <= cur) return false;              // never go backwards (stale or replayed upload)
+    await this.ctx.storage.put({ ts, iv, text });
+    return true;
+  }
+  async load() {
+    const m = await this.ctx.storage.get(["ts", "iv", "text"]);
+    return { ts: m.get("ts"), iv: m.get("iv"), text: m.get("text") };
+  }
+}
+
+async function handleState(request, env, url) {
+  const store = env.STATE.get(env.STATE.idFromName("main"));
+  if (request.method === "GET") {
+    const s = await store.load();
+    if (!s.text) return cors({ ok: false, error: "nothing uploaded yet" }, 404);
+    if (url.searchParams.get("have") === s.iv) return new Response(null, { status: 204, headers: CORS });
+    return new Response(s.text, { headers: { ...CORS, "Content-Type": "application/json", "Cache-Control": "no-store", "X-GB-IV": s.iv } });
+  }
+  if (request.method !== "POST") return cors({ ok: false, error: "GET or POST" }, 405);
+  const ts = Number(request.headers.get("X-GB-TS"));
+  const text = await request.text();
+  if (text.length > 1_500_000) return cors({ ok: false, error: "too large" }, 413);
+  const bodyHash = hex(await crypto.subtle.digest("SHA-256", enc.encode(text)));
+  if (!(await validSignature(env, `state|${ts}|${bodyHash}`, ts, request.headers.get("X-GB-SIG")))) {
+    return cors({ ok: false, error: "not authorised" }, 401);
+  }
+  let iv;
+  try { iv = JSON.parse(text).iv; } catch { return cors({ ok: false, error: "not an encrypted blob" }, 400); }
+  if (typeof iv !== "string") return cors({ ok: false, error: "not an encrypted blob" }, 400);
+  const saved = await store.save(text, ts, iv);
+  return cors({ ok: saved, ...(saved ? {} : { error: "older than the stored copy" }) }, saved ? 200 : 409);
 }
 
 export default {
@@ -86,9 +130,13 @@ export default {
       try { body = await request.json(); } catch { return cors({ ok: false, error: "bad request" }, 400); }
       const { task, ts, sig } = body || {};
       if (!TASKS.includes(task)) return cors({ ok: false, error: "unknown task" }, 400);
-      if (!(await validSignature(env, task, Number(ts), sig))) return cors({ ok: false, error: "not authorised" }, 401);
+      if (!(await validSignature(env, `${task}|${Number(ts)}`, Number(ts), sig))) return cors({ ok: false, error: "not authorised" }, 401);
       const ok = await dispatch(env, task);
       return cors(ok ? { ok: true, task } : { ok: false, error: "GitHub refused the run" }, ok ? 200 : 502);
+    }
+    if (url.pathname === "/state") {
+      if (request.method === "OPTIONS") return cors(null, 204);
+      return handleState(request, env, url);
     }
     // Anything else only reports that the worker is alive; it never starts a run.
     const { weekday, hour, minute } = etParts(new Date());
