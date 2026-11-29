@@ -24,6 +24,7 @@ from fastapi.responses import (FileResponse, HTMLResponse, JSONResponse, PlainTe
 from fastapi.staticfiles import StaticFiles
 
 import ai  # noqa: E402
+import brief  # noqa: E402
 import data  # noqa: E402
 import engine  # noqa: E402
 import quality  # noqa: E402
@@ -280,19 +281,10 @@ def finish_writeups(refresh_news: bool = False) -> int:
 
 
 def call_alert(c: dict):
-    comb = c["payload"]["combined"]
-    t = comb.get("tested")
-    noedge = bool(t and t.get("subset") == "sunday_evening" and (t.get("always_bullish") or 0) >= t["hit"])
-    body = (f"{round(t['hit'] * 100)}% in backtest (in-sample){', no edge on Sunday evenings' if noedge else ''}" if t else
-            "No clear lean" if comb["lean"] == "neutral" else "Not backtested")
-    hm = lambda iso: dt.datetime.fromisoformat(iso).strftime("%H:%M")
-    rng = c["payload"].get("range")
-    size = f" · range ±{rng['half']:.0f} ({rng['lo']:,.0f}–{rng['hi']:,.0f})" if rng else ""
-    q = c["payload"].get("inputs") or {}
-    if q.get("status") == "degraded":
-        size += f" · ⚠ {quality.describe(q)}"
-    store.add_alert(f"call:{c['id']}", "call", f"{store.LABELS.get(c['kind'], c['kind'])} call: {comb['lean'].upper()}",
-                    f"{body} · {hm(c['start'])} to {hm(c['end'])} ET{size}")
+    """The phone notification for a new call is its brief (brief.py): lean and conviction in the title,
+    record, session, range, factors for/against, data releases and warnings in the expanded text."""
+    title, body = brief.notification(c, engine.MODEL_STATS)
+    store.add_alert(f"call:{c['id']}", "call", title, body)
 
 
 def ensure(kind: str, day: dt.date, due: dt.datetime | None = None):
