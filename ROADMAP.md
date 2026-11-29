@@ -69,5 +69,5 @@ Done 2026-11-30:
 
 ## Only you can do
 
-- Copy `D:\gold-bias-backup` (the encrypted signing-key backup) to a USB stick or your own cloud drive.
+- ~~Copy the encrypted signing-key backup off this PC~~: done 2026-11-30, emailed to yourself. Re-send it if you ever re-run `backup_key.py`.
 - If the app password is short or personal, change it to a long random one or a 4+ word passphrase (SECURITY.md).
