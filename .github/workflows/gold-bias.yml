@@ -1,0 +1,59 @@
+name: gold-bias
+
+# Free on public repositories. Every 15 minutes Sunday-Friday (UTC), every 6 hours on Saturday.
+# GitHub may start scheduled runs a few minutes late; the app's call windows allow for that.
+on:
+  schedule:
+    - cron: "*/15 * * * 0-5"
+    - cron: "7 */6 * * 6"
+  workflow_dispatch:
+    inputs:
+      task:
+        description: "What to run"
+        type: choice
+        default: auto
+        options: [auto, ny, overnight, sunday, news]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: gold-bias
+  cancel-in-progress: false
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Fetch the last published site (holds the encrypted data)
+        run: git clone --depth 1 --branch pages "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" site || echo "first run"
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install
+        run: pip install -q -r requirements.txt cryptography
+
+      - name: Settings from secrets
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          APP_PASSWORD: ${{ secrets.APP_PASSWORD }}
+        run: printf 'GEMINI_API_KEY=%s\nAPP_PASSWORD=%s\n' "$GEMINI_API_KEY" "$APP_PASSWORD" > .env
+
+      - name: Make calls, grade, publish
+        run: python cloud_run.py --task "${{ inputs.task || 'auto' }}" --prev site --out publish --repo "${{ github.repository }}"
+
+      - name: Push the site (one commit, replaced each run)
+        run: |
+          cd publish
+          git init -q -b pages
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -q -m "update $(date -u +%Y-%m-%dT%H:%MZ)"
+          git push -q -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" pages

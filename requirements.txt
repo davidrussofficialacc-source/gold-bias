@@ -1,0 +1,9 @@
+anthropic>=2.0
+fastapi
+uvicorn
+yfinance
+curl_cffi
+feedparser
+requests
+python-dotenv
+tzdata

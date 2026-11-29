@@ -1,0 +1,12 @@
+# secrets and personal data never go to GitHub
+.env
+data/
+*.db
+
+# local-only
+.claude/
+deploy/
+__pycache__/
+*.pyc
+publish/
+site/

@@ -1,0 +1,305 @@
+"""Backtest the bias model on history, using the app's own vote code (engine.macro_votes).
+
+    python backtest.py
+
+Tests two things:
+  A. Daily: votes from day t's close -> gold's move to day t+1's close (2010 onward).
+     Weights are fitted on the early years only, then checked on the later years they never saw.
+  B. New York session: votes from the previous close plus the overnight move -> gold from
+     08:00 to 17:00 ET (last ~2 years of hourly data, the most Yahoo provides).
+  C. Overnight: votes from day t's close -> gold from 18:00 to 08:00 ET (same 2 years).
+B and C compare the original hand-set weights with the app's current weights (engine.PROFILES).
+
+Not testable here: the news vote (no free headline history) and the options pin (no options history).
+Results are saved to data/backtest.json.
+"""
+from __future__ import annotations
+
+import json
+import math
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+import yfinance as yf
+
+import data
+import engine
+from data import ET
+
+START = "2010-01-01"
+SPLIT = "2021-01-01"          # fit weights before this date, test from it onward
+FLAT = 0.001                  # moves under 0.10% are "flat" (same rule as live grading)
+TICKERS = {"gold": "GC=F", "silver": "SI=F", "dxy": "DX-Y.NYB", "tnx": "^TNX",
+           "vix": "^VIX", "tip": "TIP", "es": "ES=F"}
+OUT = Path(__file__).parent / "data" / "backtest.json"
+
+
+def load_daily() -> pd.DataFrame:
+    cols = {}
+    for k, t in TICKERS.items():
+        h = yf.Ticker(t).history(start=START, interval="1d", auto_adjust=False)
+        s = h["Close"].dropna()
+        s.index = pd.to_datetime(s.index.date)
+        cols[k] = s[~s.index.duplicated(keep="last")]
+    df = pd.DataFrame(cols)
+    df = df[df["gold"].notna()]
+    real = data.real_yields(int(START[:4]))      # official US Treasury 10y real yield
+    real.index = real.index.astype(df.index.dtype)
+    df["real10"] = real.reindex(df.index)
+    df = df.ffill()                              # align on gold's trading days; carry others forward
+    return df.dropna()
+
+
+def snaps_from_daily(df: pd.DataFrame) -> list[tuple[pd.Timestamp, dict]]:
+    """For each day, the same 'snapshot' shape the live app builds, using data up to that close only."""
+    out = []
+    c = df
+    sma20, sma50 = c["gold"].rolling(20).mean(), c["gold"].rolling(50).mean()
+    for i in range(55, len(c)):
+        row, prev, prev5 = c.iloc[i], c.iloc[i - 1], c.iloc[i - 5]
+        snap = {}
+        for k in TICKERS:
+            snap[k] = {"last": float(row[k]), "prev_close": float(prev[k]),
+                       "chg1": float(row[k] / prev[k] - 1), "chg5": float(row[k] / prev5[k] - 1)}
+        snap["real10"] = {"last": float(row["real10"]), "prev_close": float(prev["real10"]),
+                          "date": c.index[i].date().isoformat(), "fresh": True}
+        snap["gold"]["sma20"] = float(sma20.iloc[i])
+        snap["gold"]["sma50"] = float(sma50.iloc[i])
+        out.append((c.index[i], snap))
+    return out
+
+
+def vote_matrix(snaps, extra=None) -> pd.DataFrame:
+    rows, idx = [], []
+    for d, snap in snaps:
+        vs = engine.macro_votes(snap, {}) + [engine.gold_day_vote(snap)]
+        if extra is not None and d in extra:
+            vs = vs + [extra[d]]
+        rows.append({v["key"]: v["value"] for v in vs})
+        idx.append(d)
+    return pd.DataFrame(rows, index=idx).fillna(0.0)
+
+
+CURRENT = {"dxy": 2.0, "rates": 2.0, "real": 1.5, "vix": 1.0, "equities": 0.5, "trend": 1.5,
+           "momentum": 1.0, "silver": 0.75, "overnight": 1.0}
+NAMES = {"dxy": "US dollar (DXY)", "rates": "10-year yield", "real": "Real yields (Treasury)", "vix": "VIX",
+         "equities": "Stocks (ES)", "trend": "Trend 20/50-day", "momentum": "Momentum 5-day",
+         "silver": "Silver confirmation", "overnight": "Overnight move", "gold_day": "Gold's day move"}
+
+
+def score(V: pd.DataFrame, w: dict) -> pd.Series:
+    cols = [k for k in V.columns if k in w]
+    tw = sum(abs(w[k]) for k in cols) or 1
+    return sum(V[k] * w[k] for k in cols) / tw
+
+
+def evaluate(s: pd.Series, ret: pd.Series, threshold=engine.LEAN_THRESHOLD) -> dict:
+    s, ret = s.align(ret, join="inner")
+    lean = np.where(s > threshold, 1, np.where(s < -threshold, -1, 0))
+    directional = lean != 0
+    moved = ret.abs() >= FLAT
+    m = directional & moved
+    wins = int(((np.sign(ret) == lean) & m).sum())
+    losses = int(m.sum() - wins)
+    up = ret[moved]
+    bull_ret = ret[lean == 1].mean() if (lean == 1).any() else float("nan")
+    bear_ret = ret[lean == -1].mean() if (lean == -1).any() else float("nan")
+    # "Always bullish" on the same days the model made a directional call, for a fair comparison.
+    base_wins = int(((ret > 0) & m).sum())
+    return {
+        "days": int(len(ret)),
+        "calls": int(directional.sum()),
+        "coverage": round(float(directional.mean()), 3),
+        "hit_rate": round(wins / (wins + losses), 4) if wins + losses else None,
+        "wins": wins, "losses": losses,
+        "always_bullish_hit_rate": round(base_wins / m.sum(), 4) if m.sum() else None,
+        "gold_up_days": round(float((up > 0).mean()), 4) if len(up) else None,
+        "avg_ret_after_bullish_pct": round(float(bull_ret) * 100, 4),
+        "avg_ret_after_bearish_pct": round(float(bear_ret) * 100, 4),
+        # Daily P&L of following the lean (no costs): mean and annualised Sharpe.
+        "strategy_avg_daily_pct": round(float((lean * ret).mean()) * 100, 4),
+        "strategy_sharpe": round(float((lean * ret).mean() / ((lean * ret).std() or 1) * math.sqrt(252)), 2),
+        # 95% interval for the hit rate, to show how much is noise.
+        "hit_rate_ci95": round(1.96 * math.sqrt(0.25 / (wins + losses)), 4) if wins + losses else None,
+    }
+
+
+def factor_stats(V: pd.DataFrame, ret: pd.Series) -> dict:
+    V, ret = V.align(ret, join="inner", axis=0)
+    out = {}
+    for k in V.columns:
+        v = V[k]
+        active = (v.abs() >= 0.2) & (ret.abs() >= FLAT)
+        hits = (np.sign(v[active]) == np.sign(ret[active])).mean() if active.any() else float("nan")
+        ic = float(np.corrcoef(v, ret)[0, 1]) if v.std() > 0 else 0.0
+        out[k] = {"ic": round(ic, 4), "t": round(ic * math.sqrt(len(v)), 2),
+                  "hit_rate_when_active": round(float(hits), 4), "active_days": int(active.sum())}
+    return out
+
+
+def fit_weights(V: pd.DataFrame, ret: pd.Series) -> dict:
+    """Ridge regression of next-day return on the votes; keep only factors with a positive,
+    reasonably significant effect; scale to the same total weight as today's model."""
+    V, ret = V.align(ret, join="inner", axis=0)
+    X = V.values
+    y = ret.values / ret.std()
+    lam = len(y) * 0.05
+    beta = np.linalg.solve(X.T @ X + lam * np.eye(X.shape[1]), X.T @ y)
+    stats = factor_stats(V, ret)
+    raw = {}
+    for k, b in zip(V.columns, beta):
+        raw[k] = max(0.0, float(b)) if stats[k]["t"] > 1.5 else 0.0
+    total = sum(raw.values())
+    target = sum(CURRENT.get(k, 0) for k in V.columns)
+    return {k: round(v / total * target, 2) if total else 0.0 for k, v in raw.items()}
+
+
+# ---------------------------------------------------------------- B: New York session from hourly data
+
+def ny_session_dataset(daily: pd.DataFrame):
+    h = yf.Ticker("GC=F").history(period="730d", interval="1h", auto_adjust=False)
+    h = h.dropna(subset=["Close"])
+    h.index = h.index.tz_convert(ET)
+    snaps_by_day = dict(snaps_from_daily(daily))
+    days = sorted(set(h.index.date))
+    rets, extra, snaps = {}, {}, []
+    daily_days = list(daily.index)
+    for d in days:
+        if pd.Timestamp(d).weekday() >= 5:
+            continue
+        day = h[h.index.date == d]
+        sess = day[(day.index.hour >= 8) & (day.index.hour < 17)]
+        if len(sess) < 6 or sess.index[0].hour != 8:
+            continue
+        ref, fin = float(sess["Open"].iloc[0]), float(sess["Close"].iloc[-1])
+        # previous daily close and its snapshot (information available before the open)
+        prev_days = [x for x in daily_days if x.date() < d]
+        if not prev_days or prev_days[-1] not in snaps_by_day:
+            continue
+        pd_ = prev_days[-1]
+        # overnight: from 18:00 ET of the previous trading evening to 08:00 today
+        on_start = pd.Timestamp(pd_.date(), tz=ET) + pd.Timedelta(hours=18)
+        on = h[(h.index >= on_start) & (h.index < sess.index[0])]
+        key = pd.Timestamp(d)
+        if len(on):
+            m = float(on["Close"].iloc[-1]) / float(on["Open"].iloc[0]) - 1
+            extra[key] = engine.vote("overnight", "Overnight move", m / 0.006, 1.0, "", "price")
+        snaps.append((key, snaps_by_day[pd_]))
+        rets[key] = fin / ref - 1
+    return snaps, extra, pd.Series(rets)
+
+
+def overnight_dataset(daily: pd.DataFrame):
+    """Votes from day t's close -> gold from 18:00 ET day t to 08:00 the next morning."""
+    h = yf.Ticker("GC=F").history(period="730d", interval="1h", auto_adjust=False).dropna(subset=["Close"])
+    h.index = h.index.tz_convert(ET)
+    snap_map = dict(snaps_from_daily(daily))
+    first = h.index[0].tz_localize(None).normalize()
+    rets, sn = {}, []
+    for d in sorted(snap_map):
+        if d < first:
+            continue
+        st = pd.Timestamp(d.date(), tz=ET) + pd.Timedelta(hours=18)
+        seg = h[(h.index >= st) & (h.index < st + pd.Timedelta(hours=14))]
+        if len(seg) < 8:
+            continue
+        rets[d] = float(seg["Close"].iloc[-1]) / float(seg["Open"].iloc[0]) - 1
+        sn.append((d, snap_map[d]))
+    return sn, pd.Series(rets)
+
+
+def pct(x):
+    return "—" if x is None or (isinstance(x, float) and math.isnan(x)) else f"{x * 100:.1f}%"
+
+
+def show(title: str, r: dict):
+    print(f"  {title:<34} hit {pct(r['hit_rate'])} ±{pct(r['hit_rate_ci95'])}  "
+          f"(always-bullish {pct(r['always_bullish_hit_rate'])})  calls {r['calls']}/{r['days']}  "
+          f"bull→{r['avg_ret_after_bullish_pct']:+.3f}%  bear→{r['avg_ret_after_bearish_pct']:+.3f}%  "
+          f"sharpe {r['strategy_sharpe']}")
+
+
+def main():
+    print("Downloading daily history...")
+    daily = load_daily()
+    snaps = snaps_from_daily(daily)
+    V = vote_matrix(snaps)
+    nxt = daily["gold"].shift(-1) / daily["gold"] - 1
+    ret = nxt.reindex(V.index).dropna()
+    V = V.loc[ret.index]
+    train, test = V.index < pd.Timestamp(SPLIT), V.index >= pd.Timestamp(SPLIT)
+
+    print(f"\nA. DAILY  {V.index[0].date()} → {V.index[-1].date()}  ({len(V)} days; fit on < {SPLIT}, test on ≥ {SPLIT})")
+    fs_all = factor_stats(V, ret)
+    fs_train, fs_test = factor_stats(V[train], ret[train]), factor_stats(V[test], ret[test])
+    print(f"\n  {'factor':<22}{'IC train':>9}{'t':>7}{'IC test':>9}{'t':>7}{'hit test':>10}")
+    for k in V.columns:
+        print(f"  {NAMES.get(k, k):<22}{fs_train[k]['ic']:>9.3f}{fs_train[k]['t']:>7.1f}"
+              f"{fs_test[k]['ic']:>9.3f}{fs_test[k]['t']:>7.1f}{pct(fs_test[k]['hit_rate_when_active']):>10}")
+
+    cur_w = {k: CURRENT.get(k, 0) for k in V.columns}
+    fit_w = fit_weights(V[train], ret[train])
+    eq_w = {k: 1.0 for k in V.columns}
+    res = {}
+    print()
+    for name, w in (("current weights", cur_w), ("fitted weights", fit_w), ("equal weights", eq_w)):
+        for part, mask in (("train", train), ("test", test)):
+            r = evaluate(score(V[mask], w), ret[mask])
+            res[f"daily_{name}_{part}"] = r
+            show(f"{name} [{part}]", r)
+    print(f"\n  fitted weights (from {START[:4]}–{int(SPLIT[:4]) - 1} only): {fit_w}")
+
+    # by year, current vs fitted, test period
+    print("\n  by year (hit rate)       current   fitted   gold up-days")
+    sc_cur, sc_fit = score(V, cur_w), score(V, fit_w)
+    for y in sorted(set(V.index.year)):
+        m = V.index.year == y
+        a, b = evaluate(sc_cur[m], ret[m]), evaluate(sc_fit[m], ret[m])
+        print(f"  {y}{'' if y >= int(SPLIT[:4]) else ' (train)':<20} {pct(a['hit_rate']):>8} {pct(b['hit_rate']):>8} {pct(a['gold_up_days']):>10}")
+
+    print("\nDownloading 2 years of hourly gold for the New York session test...")
+    s2, extra, r2 = ny_session_dataset(daily)
+    V2 = vote_matrix(s2, extra).loc[r2.index]
+    fs2 = factor_stats(V2, r2)
+    print(f"\nB. NEW YORK SESSION 08:00→17:00 ET  {r2.index[0].date()} → {r2.index[-1].date()}  ({len(r2)} sessions)")
+    print(f"\n  {'factor':<22}{'IC':>8}{'t':>7}{'hit when active':>17}")
+    for k in V2.columns:
+        print(f"  {NAMES.get(k, k):<22}{fs2[k]['ic']:>8.3f}{fs2[k]['t']:>7.1f}{pct(fs2[k]['hit_rate_when_active']):>17}")
+    half = len(r2) // 2
+    print()
+    for name, w in (("original weights", CURRENT), ("app weights (engine.PROFILES['ny'])", engine.PROFILES["ny"])):
+        for part, sl in (("1st half", slice(0, half)), ("2nd half", slice(half, None)), ("all", slice(None))):
+            r = evaluate(score(V2.iloc[sl], w), r2.iloc[sl])
+            res[f"ny_{name}_{part}"] = r
+            show(f"{name[:16]} {part}", r)
+
+    s3, r3 = overnight_dataset(daily)
+    V3 = vote_matrix(s3).loc[r3.index]
+    fs3 = factor_stats(V3, r3)
+    print(f"\nC. OVERNIGHT 18:00→08:00 ET  {r3.index[0].date()} → {r3.index[-1].date()}  ({len(r3)} sessions)")
+    print(f"\n  {'factor':<22}{'IC':>8}{'t':>7}{'hit when active':>17}")
+    for k in V3.columns:
+        print(f"  {NAMES.get(k, k):<22}{fs3[k]['ic']:>8.3f}{fs3[k]['t']:>7.1f}{pct(fs3[k]['hit_rate_when_active']):>17}")
+    print()
+    half = len(r3) // 2
+    for name, w in (("original weights", CURRENT), ("app weights (engine.PROFILES['overnight'])", engine.PROFILES["overnight"])):
+        for part, sl in (("1st half", slice(0, half)), ("2nd half", slice(half, None)), ("all", slice(None))):
+            r = evaluate(score(V3.iloc[sl], w), r3.iloc[sl])
+            res[f"overnight_{name}_{part}"] = r
+            show(f"{name[:16]} {part}", r)
+    m = r3.abs() >= FLAT
+    print(f"  always bullish overnight: hit {pct(((r3 > 0) & m).sum() / m.sum())}, avg {r3.mean() * 100:+.3f}% per session")
+    fs2 = {"ny": fs2, "overnight": fs3}
+
+    OUT.parent.mkdir(exist_ok=True)
+    OUT.write_text(json.dumps({"results": res, "fitted_weights": fit_w, "current_weights": CURRENT,
+                               "factors_daily_all": fs_all, "factors_daily_train": fs_train,
+                               "factors_daily_test": fs_test, "factors_sessions": fs2,
+                               "app_profiles": engine.PROFILES,
+                               "split": SPLIT, "start": START}, indent=1))
+    print(f"\nSaved {OUT}")
+
+
+if __name__ == "__main__":
+    main()

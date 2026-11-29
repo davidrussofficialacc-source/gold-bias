@@ -1,0 +1,102 @@
+"""One scheduled run on GitHub Actions (every 15 minutes; see .github/workflows/gold-bias.yml).
+
+1. Restores the app's data (call log, caches, last AI news read) from the previous run's encrypted copy.
+2. Makes any call that is due (or the one asked for), grades finished calls, refreshes the live read.
+3. Writes the phone site: the page, plus state.enc and data.enc encrypted with APP_PASSWORD.
+
+    python cloud_run.py --task auto --prev site --out publish --repo owner/name
+"""
+from __future__ import annotations
+
+import argparse
+import io
+import json
+import shutil
+import sys
+import tarfile
+from pathlib import Path
+
+ROOT = Path(__file__).parent
+DATA = ROOT / "data"
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--task", default="auto", choices=["auto", "ny", "overnight", "sunday", "news"])
+    ap.add_argument("--prev", default="site", help="folder holding the last published site (may be missing)")
+    ap.add_argument("--out", default="publish", help="folder to write the new site into")
+    ap.add_argument("--repo", default="", help="owner/name, for the Run-on-GitHub buttons")
+    a = ap.parse_args()
+
+    import ai
+    import data
+    import server
+    import store
+    import vault
+
+    pw = server.app_password()
+    if not pw:
+        sys.exit("APP_PASSWORD is not set (add it as a GitHub secret).")
+
+    # 1. restore
+    prev = Path(a.prev)
+    if (prev / "data.enc").exists():
+        raw = vault.decrypt((prev / "data.enc").read_text(), pw)
+        with tarfile.open(fileobj=io.BytesIO(raw), mode="r:gz") as t:
+            t.extractall(ROOT, filter="data")
+        print("restored previous data")
+    news_file, log_file = DATA / "news_cache.json", DATA / "log.json"
+    if news_file.exists():
+        c = json.loads(news_file.read_text())
+        ai._news_cache["news"] = (c["t"], c["news"])
+    if log_file.exists():
+        server.log_lines[:] = json.loads(log_file.read_text())[-100:]
+    store.init()
+
+    # 2. work
+    if a.task == "auto":
+        server.tick()
+    elif a.task == "news":
+        r = ai.score_news(data.headlines(), server.upcoming_events(), force=True)
+        server.log(f"news refreshed by {r.get('provider') or r.get('source')}")
+        data._cache.pop("live", None)
+    else:
+        server.make_call(a.task, server.target_day(a.task), replace=True)
+        store.grade_pending()
+    st = server.state()
+    try:
+        st["pine"] = server.pine()
+    except Exception:
+        st["pine"] = None
+    st["static"] = True
+
+    # persist what the next run needs
+    DATA.mkdir(exist_ok=True)
+    hit = ai._news_cache.get("news")
+    if hit:
+        news_file.write_text(json.dumps({"t": hit[0], "news": hit[1]}, default=str))
+    log_file.write_text(json.dumps(server.log_lines[-100:]))
+
+    # 3. publish
+    out = Path(a.out)
+    shutil.rmtree(out, ignore_errors=True)
+    (out / "static").mkdir(parents=True)
+    page = (ROOT / "static" / "index.html").read_text(encoding="utf-8")
+    flag = f"<script>window.GB_STATIC=true;window.GB_REPO={json.dumps(a.repo)};</script>"
+    (out / "index.html").write_text(page.replace("<!--GB_STATIC-->", flag), encoding="utf-8")
+    shutil.copy(ROOT / "static" / "manifest.webmanifest", out / "manifest.webmanifest")
+    shutil.copy(ROOT / "static" / "sw.js", out / "sw.js")
+    for icon in ("icon-192.png", "icon-512.png", "apple-touch-icon.png"):
+        shutil.copy(ROOT / "static" / icon, out / "static" / icon)
+    (out / ".nojekyll").write_text("")
+    (out / "state.enc").write_text(vault.encrypt(json.dumps(st, default=str).encode(), pw))
+    buf = io.BytesIO()
+    with tarfile.open(fileobj=buf, mode="w:gz") as t:
+        t.add(DATA, arcname="data")
+    (out / "data.enc").write_text(vault.encrypt(buf.getvalue(), pw))
+    calls = {k: (v["lean"] if v else None) for k, v in st["calls"].items()}
+    print(f"published: live {st['live']['combined']['lean']}, calls {calls}, AI {st['ai']['label']}")
+
+
+if __name__ == "__main__":
+    main()

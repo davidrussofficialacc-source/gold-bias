@@ -1,0 +1,367 @@
+"""Local web app: makes the scheduled calls, grades them, serves the dashboard.
+
+Run:  python server.py   then open http://127.0.0.1:8077
+"""
+from __future__ import annotations
+
+import asyncio
+import datetime as dt
+import hashlib
+import hmac
+import html
+import threading
+import time
+import traceback
+import urllib.parse
+from contextlib import asynccontextmanager
+from pathlib import Path
+
+import uvicorn
+from dotenv import dotenv_values
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.responses import (FileResponse, HTMLResponse, JSONResponse, PlainTextResponse,
+                               RedirectResponse)
+from fastapi.staticfiles import StaticFiles
+
+import ai  # noqa: E402
+import data  # noqa: E402
+import engine  # noqa: E402
+import store  # noqa: E402
+from data import ET, now_et  # noqa: E402
+
+ROOT = Path(__file__).parent
+
+
+@asynccontextmanager
+async def lifespan(_app):
+    store.init()
+    threading.Thread(target=scheduler, daemon=True).start()
+    st = ai.status()
+    log(f"started; AI {'on: ' + st['label'] + ' (' + st['model'] + ')' if st['enabled'] else 'off (no API key in .env)'}")
+    yield
+
+
+app = FastAPI(title="Gold Bias", lifespan=lifespan)
+app.mount("/static", StaticFiles(directory=ROOT / "static"), name="static")
+_fail: dict = {}
+
+
+# ---------------------------------------------------------------- password (only when APP_PASSWORD is set)
+
+COOKIE = "gb_session"
+OPEN_PATHS = {"/login", "/manifest.webmanifest", "/sw.js"}
+
+
+def app_password() -> str:
+    return (dotenv_values(ROOT / ".env").get("APP_PASSWORD") or "").strip()
+
+
+def session_token(pw: str) -> str:
+    # Changing the password signs every device out.
+    return hmac.new(pw.encode(), b"gold-bias-session-v1", hashlib.sha256).hexdigest()
+
+
+@app.middleware("http")
+async def require_login(request: Request, call_next):
+    pw = app_password()
+    path = request.url.path
+    if not pw or path in OPEN_PATHS or path.startswith("/static/"):
+        return await call_next(request)
+    if hmac.compare_digest(request.cookies.get(COOKIE, ""), session_token(pw)):
+        return await call_next(request)
+    if path.startswith("/api/"):
+        return JSONResponse({"error": "login required"}, status_code=401)
+    return RedirectResponse("/login", status_code=303)
+
+
+LOGIN_PAGE = """<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0d0e10"><link rel="manifest" href="/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/static/apple-touch-icon.png"><title>Gold Bias - sign in</title>
+<style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#0d0e10;color:#ebe8e1;
+font:15px/1.4 "Segoe UI",system-ui,-apple-system,sans-serif}form{width:min(320px,86vw);display:grid;gap:14px}
+.b{display:flex;align-items:center;gap:10px;font-weight:650;font-size:20px;margin-bottom:6px}
+.b i{width:12px;height:12px;border-radius:50%;background:#d6a940;box-shadow:0 0 14px #d6a940}
+input,button{font:inherit;padding:13px 14px;border-radius:9px;border:1px solid #262a30;background:#15171a;color:inherit}
+input:focus{outline:none;border-color:#d6a940}button{background:#d6a940;color:#15171a;border:0;font-weight:650;cursor:pointer}
+p{margin:0;color:#e5584f;font-size:13px}</style></head><body>
+<form method="post" action="/login"><div class="b"><i></i>Gold Bias</div>
+<input type="password" name="password" placeholder="Password" autocomplete="current-password" autofocus required>
+<button type="submit">Sign in</button>{error}</form></body></html>"""
+
+
+@app.get("/login", response_class=HTMLResponse)
+def login_page():
+    return LOGIN_PAGE.replace("{error}", "")
+
+
+@app.post("/login")
+async def login(request: Request):
+    pw = app_password()
+    form = urllib.parse.parse_qs((await request.body()).decode())
+    given = (form.get("password") or [""])[0]
+    if not pw or hmac.compare_digest(given.encode(), pw.encode()):
+        resp = RedirectResponse("/", status_code=303)
+        if pw:
+            https = request.headers.get("x-forwarded-proto", request.url.scheme) == "https"
+            resp.set_cookie(COOKIE, session_token(pw), max_age=180 * 24 * 3600, httponly=True,
+                            secure=https, samesite="lax")
+        return resp
+    await asyncio.sleep(1.5)  # slow down password guessing
+    return HTMLResponse(LOGIN_PAGE.replace("{error}", f"<p>{html.escape('Wrong password.')}</p>"), status_code=401)
+
+
+@app.get("/manifest.webmanifest")
+def manifest():
+    return FileResponse(ROOT / "static" / "manifest.webmanifest", media_type="application/manifest+json")
+
+
+@app.get("/sw.js")
+def service_worker():
+    return FileResponse(ROOT / "static" / "sw.js", media_type="application/javascript",
+                        headers={"Cache-Control": "no-cache"})
+_gen_lock = threading.Lock()
+log_lines: list[str] = []
+
+
+def log(msg: str):
+    line = f"{now_et():%Y-%m-%d %H:%M:%S} ET  {msg}"
+    print(line, flush=True)
+    log_lines.append(line)
+    del log_lines[:-100]
+
+
+# ---------------------------------------------------------------- making calls
+
+def window_for(kind: str, day: dt.date):
+    return {"ny": engine.ny_window, "overnight": engine.overnight_window, "sunday": engine.sunday_window}[kind](day)
+
+
+def relevant_events(events: list[dict], start: dt.datetime, end: dt.datetime) -> list[dict]:
+    return [e for e in events if start - dt.timedelta(hours=1) <= dt.datetime.fromisoformat(e["time"]) <= end]
+
+
+def upcoming_events() -> list[dict]:
+    now = now_et()
+    return [e for e in data.calendar() if dt.datetime.fromisoformat(e["time"]) >= now - dt.timedelta(hours=12)][:14]
+
+
+def make_call(kind: str, day: dt.date, replace: bool = False) -> dict:
+    with _gen_lock:
+        if not replace and store.get(kind, day):
+            return store.get(kind, day)
+        log(f"making {kind} call for {day}")
+        now = now_et()
+        start, end = window_for(kind, day)
+        snap, levels = data.snapshot(), data.gold_levels()
+        news = ai.score_news(data.headlines(), upcoming_events(), force=True)
+        nv = engine.news_vote(news["news_score"], news.get("themes", ""))
+        if kind == "sunday":
+            fri = store.get("ny", day - dt.timedelta(days=2))
+            votes = [v for v in engine.macro_votes(snap, levels) if v["key"] in ("trend", "momentum")]
+            votes += engine.sunday_votes(snap, fri)
+        else:
+            votes = engine.macro_votes(snap, levels) + engine.session_votes(kind, now)
+            gd = engine.gold_day_vote(snap)
+            if gd:
+                votes.append(gd)
+        if nv:
+            votes.append(nv)
+        votes = engine.apply_profile(votes, kind, now)
+        combined = engine.combine(votes)
+        evs = relevant_events(data.calendar(), start, end)
+        pos = data.positioning()
+        extra = "" if pos.get("error") else (
+            f"Context, not a vote (no predictive value in backtests): CFTC hedge-fund net long in gold is "
+            f"{pos['net_pct_oi']}% of open interest as of {pos['date']}, {pos['rank_3y']}th percentile of the "
+            f"last 3 years, {pos['week_change_pct_oi']:+} pts on the week.")
+        if kind == "sunday" and "gold" in snap and "last" in snap["gold"]:
+            gap = snap["gold"]["last"] * (0.0015 + 0.0025 * abs(combined["score"]))
+            combined["gap_points"] = round(gap, 1)
+            extra += f"\nEstimated gap size: about {gap:.0f} points {'up' if combined['score'] > 0 else 'down'}."
+        writeup = ai.write_call(kind, combined, votes, levels, news, evs, extra)
+        payload = {"combined": combined, "votes": votes, "writeup": writeup, "levels": levels,
+                   "events": evs, "news_themes": news.get("themes"), "news_source": news.get("source"),
+                   "gold_at_call": snap.get("gold", {}).get("last")}
+        store.save(kind, day, start, end, combined, payload, replace=replace)
+        log(f"{kind} call for {day}: {combined['lean']} ({combined['score']:+.2f}), write-up by {writeup['source']}")
+        return store.get(kind, day)
+
+
+def ensure(kind: str, day: dt.date):
+    key = (kind, day)
+    if store.get(kind, day) or time.time() - _fail.get(key, 0) < 600:
+        return
+    try:
+        make_call(kind, day)
+    except Exception:
+        _fail[key] = time.time()
+        log(f"{kind} call for {day} failed:\n{traceback.format_exc(limit=3)}")
+
+
+def tick():
+    now = now_et()
+    wd, t, d = now.weekday(), now.time(), now.date()
+    if wd < 5 and dt.time(7, 35) <= t < dt.time(17):   # 07:35 leaves room for GitHub's schedule delays
+        ensure("ny", d)
+    if wd in (6, 0, 1, 2, 3) and t >= dt.time(17, 30):
+        ensure("overnight", d)
+    if wd < 5 and t < dt.time(8):
+        prev = d - dt.timedelta(days=1)
+        if prev.weekday() in (6, 0, 1, 2, 3):
+            ensure("overnight", prev)
+    if wd == 6 and dt.time(10) <= t < dt.time(18):
+        ensure("sunday", d)
+    n = store.grade_pending()
+    if n:
+        log(f"graded {n} call(s)")
+
+
+def scheduler():
+    while True:
+        try:
+            tick()
+        except Exception:
+            log(f"scheduler error:\n{traceback.format_exc(limit=3)}")
+        time.sleep(60)
+
+
+# ---------------------------------------------------------------- live read + state
+
+def live_read() -> dict:
+    def build():
+        now = now_et()
+        snap, levels = data.snapshot(), data.gold_levels()
+        news = ai.score_news(data.headlines(), upcoming_events())
+        votes = engine.macro_votes(snap, levels) + engine.session_votes("now", now)
+        gd = engine.gold_day_vote(snap)
+        if gd:
+            votes.append(gd)
+        nv = engine.news_vote(news["news_score"], news.get("themes", ""))
+        if nv:
+            votes.append(nv)
+        votes = engine.apply_profile(votes, "now", now)
+        return {"combined": engine.combine(votes), "votes": votes, "at": now.isoformat(),
+                "profile": engine.profile_for("now", now)}
+    return data.cached("live", 90, build)
+
+
+def news_view() -> dict:
+    news = ai.score_news(data.headlines(), upcoming_events())
+    items = news.get("items") or data.headlines()
+    takes = {t["index"]: t for t in news.get("headline_takes", []) if news.get("source") == "ai"}
+    out = []
+    for i, h in enumerate(items):
+        t = takes.get(i)
+        out.append({**h, "lean": t["lean"] if t else None, "why": t["why"] if t else None, "key": bool(t)})
+    previews = {}
+    for p in news.get("event_previews", []):
+        evs = news.get("events") or []
+        if 0 <= p["index"] < len(evs):
+            e = evs[p["index"]]
+            previews[(e["title"], e["time"])] = p
+    return {"themes": news.get("themes"), "score": news.get("news_score"), "source": news.get("source"),
+            "provider": news.get("provider"),
+            "items": out, "previews": previews}
+
+
+@app.get("/api/state")
+def state():
+    now = now_et()
+    snap = data.snapshot()
+    nv = news_view()
+    events = []
+    for e in data.calendar():
+        p = nv["previews"].get((e["title"], e["time"]))
+        events.append({**e, "lean": p["lean"] if p else None, "why": p["why"] if p else None,
+                       "past": dt.datetime.fromisoformat(e["time"]) < now})
+    sess = engine.current_session(now)
+    sess.pop("start", None)
+    return {
+        "now": now.isoformat(),
+        "session": sess,
+        "markets": {k: v for k, v in snap.items() if "last" in v},
+        "series": data.intraday_series(),
+        "calls": {k: store.latest(k) for k in ("ny", "overnight", "sunday")},
+        "live": live_read(),
+        "levels": data.gold_levels(),
+        "positioning": data.positioning(),
+        "real10": snap.get("real10"),
+        "events": events,
+        "news": {k: v for k, v in nv.items() if k != "previews"},
+        "history": store.history(),
+        "stats": store.stats(),
+        "ai": ai.status(),
+        "log": log_lines[-12:],
+    }
+
+
+def target_day(kind: str) -> dt.date:
+    now = now_et()
+    d = now.date()
+    if kind == "ny":
+        if now.weekday() >= 5:
+            d += dt.timedelta(days=7 - now.weekday())     # weekend -> next Monday
+        elif now.time() >= dt.time(17):
+            d += dt.timedelta(days=3 if now.weekday() == 4 else 1)
+    elif kind == "overnight":
+        if now.time() < dt.time(8) and now.weekday() < 5:
+            d -= dt.timedelta(days=1)
+        if d.weekday() in (4, 5):
+            d += dt.timedelta(days=6 - d.weekday())        # Fri/Sat evening -> Sunday evening
+    elif kind == "sunday":
+        d += dt.timedelta(days=(6 - now.weekday()) % 7)
+    return d
+
+
+@app.post("/api/run/{kind}")
+def run(kind: str):
+    if kind not in ("ny", "overnight", "sunday"):
+        raise HTTPException(404)
+    day = target_day(kind)
+    call = make_call(kind, day, replace=True)
+    data._cache.pop("live", None)
+    return {"ok": True, "day": day.isoformat(), "lean": call["lean"]}
+
+
+@app.post("/api/refresh-news")
+def refresh_news():
+    data._cache.pop(("news", None), None)
+    data._cache.pop("live", None)
+    n = ai.score_news(data.headlines(), upcoming_events(), force=True)
+    return {"ok": True, "source": n.get("source"), "provider": n.get("provider"), "error": ai.status()["last_error"]}
+
+
+@app.get("/api/pine", response_class=PlainTextResponse)
+def pine():
+    lv = data.gold_levels()
+    if lv.get("error"):
+        raise HTTPException(503, lv["error"])
+    stamp = now_et().strftime("%Y-%m-%d %H:%M ET")
+    em = lv["expected_move"] or 0
+    spot = lv["gc_spot"]
+    lines = [
+        ("Call wall", lv["call_wall"], "color.new(color.teal, 0)"),
+        ("Put wall", lv["put_wall"], "color.new(color.red, 0)"),
+        ("Gamma flip", lv["gamma_flip"], "color.new(color.orange, 0)"),
+        ("Max pain", lv["max_pain"], "color.new(color.gray, 0)"),
+        ("EM high", round(spot + em, 1) if em else None, "color.new(color.blue, 40)"),
+        ("EM low", round(spot - em, 1) if em else None, "color.new(color.blue, 40)"),
+    ]
+    body = "\n".join(
+        f'lvl{i} = input.float({v}, "{n}")\n'
+        f'plot(lvl{i}, "{n}", {c}, 2, plot.style_line, trackprice=true)\n'
+        f'if barstate.islastconfirmedhistory\n    label.new(bar_index + 3, lvl{i}, "{n} " + str.tostring(lvl{i}), '
+        f'style=label.style_none, textcolor={c})'
+        for i, (n, v, c) in enumerate(lines) if v)
+    return (f"//@version=5\n// Gold Bias levels, generated {stamp} from GLD options (delayed). Paste into the Pine editor.\n"
+            f'indicator("Gold Bias levels", overlay=true, max_labels_count=20)\n{body}\n')
+
+
+@app.get("/")
+def index():
+    return FileResponse(ROOT / "static" / "index.html")
+
+
+if __name__ == "__main__":
+    uvicorn.run(app, host="127.0.0.1", port=8077, log_level="warning")

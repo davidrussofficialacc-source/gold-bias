@@ -1,0 +1,230 @@
+"""Turns market data into votes, a lean, and session windows."""
+from __future__ import annotations
+
+import datetime as dt
+
+from data import ET, move_since, now_et
+
+LEAN_THRESHOLD = 0.12
+
+
+def clamp(x: float, lo: float = -1.0, hi: float = 1.0) -> float:
+    return max(lo, min(hi, x))
+
+
+def pct(x: float) -> str:
+    return f"{x * 100:+.2f}%"
+
+
+def vote(key, name, value, weight, reason, group="macro"):
+    return {"key": key, "name": name, "value": round(clamp(value), 3), "weight": weight, "reason": reason, "group": group}
+
+
+def lean_of(score: float) -> str:
+    if score > LEAN_THRESHOLD:
+        return "bullish"
+    if score < -LEAN_THRESHOLD:
+        return "bearish"
+    return "neutral"
+
+
+def combine(votes: list[dict]) -> dict:
+    tw = sum(v["weight"] for v in votes) or 1
+    score = sum(v["value"] * v["weight"] for v in votes) / tw
+    return {"score": round(score, 3), "lean": lean_of(score), "confidence": round(min(1.0, abs(score) / 0.6), 2)}
+
+
+# ---------------------------------------------------------------- factor votes
+
+def macro_votes(snap: dict, levels: dict) -> list[dict]:
+    v: list[dict] = []
+    ok = lambda k: k in snap and "last" in snap[k]
+
+    if ok("dxy"):
+        c = snap["dxy"]["chg1"]
+        v.append(vote("dxy", "US dollar (DXY)", -c / 0.005, 2.0,
+                      f"DXY {pct(c)} at {snap['dxy']['last']:.2f}. A {'stronger' if c > 0 else 'weaker'} dollar "
+                      f"{'weighs on' if c > 0 else 'supports'} gold."))
+    if ok("tnx"):
+        bp = (snap["tnx"]["last"] - snap["tnx"]["prev_close"]) * 100
+        v.append(vote("rates", "10-year yield", -bp / 8, 2.0,
+                      f"10y at {snap['tnx']['last']:.2f}% ({bp:+.1f} bp). Higher yields raise the cost of holding "
+                      f"gold; lower yields help it."))
+    if ok("real10") and snap["real10"].get("fresh"):
+        r = snap["real10"]
+        bp = (r["last"] - r["prev_close"]) * 100
+        v.append(vote("real", "Real yields (10y TIPS, US Treasury)", -bp / 4, 1.5,
+                      f"10-year real yield {r['last']:.2f}% ({bp:+.1f} bp on {r['date']}, official Treasury data). "
+                      f"Falling real yields are gold's strongest driver; rising ones weigh on it."))
+    elif ok("tip"):
+        # Fallback when Treasury hasn't published today's figure yet: the TIP ETF as a same-day proxy.
+        c5 = snap["tip"]["chg5"]
+        v.append(vote("real", "Real yields (TIP ETF, 5 days)", c5 / 0.008, 1.5,
+                      f"TIP {pct(c5)} over 5 days. TIP rising means real yields falling, which is gold's "
+                      f"strongest long-run driver."))
+    if ok("vix"):
+        c, lvl = snap["vix"]["chg1"], snap["vix"]["last"]
+        val = clamp(c / 0.15) * 0.7 + (0.3 if lvl > 25 else -0.2 if lvl < 15 else 0)
+        v.append(vote("vix", "Fear gauge (VIX)", val, 1.0,
+                      f"VIX {lvl:.1f} ({pct(c)}). Rising fear tends to bring safe-haven buying; calm markets "
+                      f"take that support away."))
+    if ok("es"):
+        c = snap["es"]["chg1"]
+        v.append(vote("equities", "Stocks (ES futures)", -c / 0.015, 0.5,
+                      f"S&P futures {pct(c)}. A sharp equity selloff usually helps gold as a haven; a "
+                      f"risk-on rally takes some of that bid away."))
+    if ok("gold"):
+        g = snap["gold"]
+        s20, s50 = g["sma20"], g["sma50"]
+        val = (0.5 if g["last"] > s20 else -0.5) + (0.5 if s20 > s50 else -0.5)
+        v.append(vote("trend", "Trend (20/50-day averages)", val, 1.5,
+                      f"Gold {g['last']:.1f} is {'above' if g['last'] > s20 else 'below'} its 20-day "
+                      f"({s20:.1f}), and the 20-day is {'above' if s20 > s50 else 'below'} the 50-day ({s50:.1f}).",
+                      "price"))
+        v.append(vote("momentum", "Momentum (5 days)", g["chg5"] / 0.02, 1.0,
+                      f"Gold {pct(g['chg5'])} over 5 sessions.", "price"))
+        if ok("silver"):
+            gs, ss = g["chg1"], snap["silver"]["chg1"]
+            same = (gs > 0) == (ss > 0)
+            val = (1 if gs > 0 else -1) * min(1, abs(ss) / 0.01) if same else 0
+            v.append(vote("silver", "Silver confirmation", val, 0.75,
+                          f"Silver {pct(ss)} vs gold {pct(gs)}: "
+                          + ("moving together, which confirms the move." if same else "diverging, so no confirmation."),
+                          "price"))
+    if levels and not levels.get("error") and levels.get("max_pain") and levels.get("expected_move"):
+        spot, mp, em = levels["gc_spot"], levels["max_pain"], levels["expected_move"]
+        val = clamp((mp - spot) / em) * 0.8
+        v.append(vote("pin", "Options pin (max pain)", val, 0.75,
+                      f"Nearest-expiry max pain ≈ {mp:.0f} vs gold {spot:.0f} (expected move ±{em:.0f}). Price often "
+                      f"drifts toward max pain into expiry. Gamma regime: {levels['regime']}.", "options"))
+    return v
+
+
+def news_vote(news_score: float | None, note: str) -> dict | None:
+    if news_score is None:
+        return None
+    return vote("news", "News and headlines", news_score, 1.0, note, "news")
+
+
+def gold_day_vote(snap: dict) -> dict | None:
+    if "gold" not in snap or "last" not in snap["gold"]:
+        return None
+    c = snap["gold"]["chg1"]
+    return vote("gold_day", "Gold's move today", c / 0.01, 1.0,
+                f"Gold {pct(c)} on the day.", "price")
+
+
+# ---------------------------------------------------------------- weights per call, from backtest.py
+# Weight 0 drops a factor. A negative weight flips its vote: in the overnight session gold has
+# tended to undo whatever the dollar, yields and its own day move did during the day.
+# News and the options pin have no history to test, so they keep small, hand-set weights.
+PROFILES = {
+    "ny": {"real": 2.0, "overnight": 2.0, "trend": 1.5, "dxy": 1.0, "rates": 0.5,
+           "vix": 0, "equities": 0, "momentum": 0, "silver": 0, "gold_day": 0,
+           "news": 1.0, "pin": 0.5, "session": 1.0},
+    "overnight": {"dxy": -1.0, "rates": -1.0, "real": -1.0, "gold_day": -1.0,
+                  "vix": 0, "equities": 0, "trend": 0, "momentum": 0, "silver": 0,
+                  "news": 1.0, "pin": 0.5, "session": 1.0},
+}
+REVERSAL_NOTE = (" Backtest: overnight, gold has tended to reverse this daytime effect, "
+                 "so this vote is flipped.")
+
+
+def profile_for(kind: str, now: dt.datetime | None = None) -> str | None:
+    if kind in PROFILES:
+        return kind
+    if kind == "now":
+        s = current_session(now)["name"]
+        return "ny" if s == "New York" else "overnight" if s in ("Asia", "London", "Daily break") else None
+    return None
+
+
+def apply_profile(votes: list[dict], kind: str, now: dt.datetime | None = None) -> list[dict]:
+    """Re-weight (and drop or flip) votes using the backtested weights for this call."""
+    prof = PROFILES.get(profile_for(kind, now) or "")
+    if not prof:
+        return [v for v in votes if v["key"] != "gold_day"]
+    out = []
+    for v in votes:
+        w = prof.get(v["key"], v["weight"])
+        if w == 0:
+            continue
+        v = dict(v, weight=abs(w))
+        if w < 0:
+            v["value"] = -v["value"]
+            v["reason"] += REVERSAL_NOTE
+        out.append(v)
+    return out
+
+
+# ---------------------------------------------------------------- sessions (US Eastern time)
+
+def ny_window(day: dt.date) -> tuple[dt.datetime, dt.datetime]:
+    return dt.datetime.combine(day, dt.time(8, 20), ET), dt.datetime.combine(day, dt.time(17, 0), ET)
+
+
+def overnight_window(evening: dt.date) -> tuple[dt.datetime, dt.datetime]:
+    return (dt.datetime.combine(evening, dt.time(18, 0), ET),
+            dt.datetime.combine(evening + dt.timedelta(days=1), dt.time(8, 0), ET))
+
+
+def sunday_window(sunday: dt.date) -> tuple[dt.datetime, dt.datetime]:
+    friday = sunday - dt.timedelta(days=2)
+    return dt.datetime.combine(friday, dt.time(17, 0), ET), dt.datetime.combine(sunday, dt.time(19, 0), ET)
+
+
+def current_session(now: dt.datetime | None = None) -> dict:
+    now = now or now_et()
+    wd, t = now.weekday(), now.time()
+    if wd == 5 or (wd == 6 and t < dt.time(18)) or (wd == 4 and t >= dt.time(17)):
+        return {"name": "Weekend", "open": False}
+    if dt.time(17) <= t < dt.time(18):
+        return {"name": "Daily break", "open": False}
+    if t >= dt.time(18) or t < dt.time(2):
+        start_day = now.date() if t >= dt.time(18) else now.date() - dt.timedelta(days=1)
+        return {"name": "Asia", "open": True, "start": dt.datetime.combine(start_day, dt.time(18), ET)}
+    if t < dt.time(8, 20):
+        return {"name": "London", "open": True, "start": dt.datetime.combine(now.date(), dt.time(2), ET)}
+    return {"name": "New York", "open": True, "start": dt.datetime.combine(now.date(), dt.time(8, 20), ET)}
+
+
+def session_votes(kind: str, now: dt.datetime) -> list[dict]:
+    """Extra votes that depend on which call we are making."""
+    v = []
+    if kind == "ny":
+        start = dt.datetime.combine(now.date() - dt.timedelta(days=3 if now.weekday() == 0 else 1), dt.time(18), ET)
+        m = move_since("GC=F", start)
+        if m is not None:
+            v.append(vote("overnight", "Overnight move (Asia + London)", m / 0.006, 1.0,
+                          f"Gold {pct(m)} since the 6pm ET reopen. In the backtest this was the strongest single "
+                          f"signal: the overnight direction tends to carry through the New York session.", "price"))
+    elif kind == "now":
+        s = current_session(now)
+        if s.get("open"):
+            m = move_since("GC=F", s["start"])
+            if m is not None:
+                v.append(vote("session", f"{s['name']} session so far", m / 0.005, 1.0,
+                              f"Gold {pct(m)} since the {s['name']} session began.", "price"))
+    return v
+
+
+def sunday_votes(snap: dict, friday_call: dict | None) -> list[dict]:
+    v = []
+    now = now_et()
+    fri_close = dt.datetime.combine(now.date() - dt.timedelta(days=(now.weekday() - 4) % 7), dt.time(17), ET)
+    btc = move_since("BTC-USD", fri_close)
+    if btc is not None:
+        v.append(vote("btc", "Bitcoin over the weekend", btc / 0.04, 0.75,
+                      f"Bitcoin {pct(btc)} since Friday's close. Crypto trades all weekend, so it is the only live "
+                      f"read on risk appetite and dollar liquidity while futures are shut.", "weekend"))
+    if "gold" in snap and "last" in snap["gold"]:
+        c = snap["gold"]["chg1"]
+        v.append(vote("friday", "Friday's close", c / 0.012, 1.0,
+                      f"Gold finished Friday {pct(c)}. Strong closes often see follow-through at the Sunday open.",
+                      "weekend"))
+    if friday_call:
+        val = {"bullish": 0.6, "bearish": -0.6}.get(friday_call["lean"], 0)
+        v.append(vote("fri_call", "Friday's New York call", val, 0.75,
+                      f"Friday's NY call was {friday_call['lean']}"
+                      + (f" and graded {friday_call['result']}." if friday_call.get("result") else "."), "weekend"))
+    return v
