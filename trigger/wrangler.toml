@@ -1,0 +1,11 @@
+name = "gold-bias-trigger"
+main = "worker.js"
+compatibility_date = "2026-11-01"
+workers_dev = true
+
+[vars]
+REPO = "davidrussofficialacc-source/gold-bias"
+
+# Every quarter hour (UTC quarter hours are also ET quarter hours). The worker skips most of Saturday.
+[triggers]
+crons = ["*/15 * * * *"]

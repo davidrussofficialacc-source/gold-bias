@@ -1,10 +1,11 @@
 name: gold-bias
 
-# Free on public repositories. Every 15 minutes Sunday-Friday (UTC), every 6 hours on Saturday.
-# GitHub may start scheduled runs a few minutes late; the app's call windows allow for that.
+# Free on public repositories. The main clock is a Cloudflare Worker (trigger/worker.js) that starts
+# this workflow on the dot every quarter hour; GitHub's own schedule below is only an hourly backup,
+# since GitHub can start scheduled runs 5-20 minutes late.
 on:
   schedule:
-    - cron: "*/15 * * * 0-5"
+    - cron: "41 * * * 0-5"
     - cron: "7 */6 * * 6"
   workflow_dispatch:
     inputs:

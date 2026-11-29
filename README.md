@@ -18,7 +18,7 @@ GitHub Actions runs `cloud_run.py` every 15 minutes (`.github/workflows/gold-bia
 - Keys live in the repository's secrets (`GEMINI_API_KEY`, `APP_PASSWORD`), never in the code.
 - On the phone, open the Pages link, enter the password once, then use "Add to Home Screen".
 - The "Run … ↗" buttons open the workflow on GitHub; tap **Run workflow** and pick a task.
-- GitHub can start scheduled runs a few minutes late, so the NY call is made from 07:35 ET.
+- On-time runs: a free Cloudflare Worker (`trigger/`) starts the workflow on the dot every quarter hour, so the NY call lands at 07:45 ET, overnight at 17:30 ET and the Sunday gap at 10:00 ET. GitHub's own schedule (hourly) is only a backup, since it can run 5-20 minutes late. Deploy or update the worker with `npx wrangler deploy` in `trigger/`; it needs the secret `GH_TOKEN` (a fine-grained GitHub token with Actions read/write on this repo only).
 
 ## What it does
 
