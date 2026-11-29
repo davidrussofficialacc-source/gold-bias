@@ -35,6 +35,10 @@ magnitude is what matters.
 - Strong/weak threshold: STRONG = 0.5 (not tuned against results after it was set).
 - Range: chose GVZ scaling and the 60-session window after comparing alternatives; chose ×1.5 for event days.
 
+**Note on the overnight and Asia searches:** they were run on Monday–Thursday evening sessions only. The
+dataset skipped Sunday evenings, which the app nevertheless calls live. Once Sunday evenings were added
+(2026-11-29, after the freeze), the models did worse than always-bullish on them. See RESEARCH_METHODOLOGY.md §5.
+
 ## After the freeze
 
 - v1 is fixed (`engine.MODEL_VERSION`, `MODEL_FINGERPRINT`; a test fails if the weights change).

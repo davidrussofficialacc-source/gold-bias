@@ -1,5 +1,24 @@
 # Changelog
 
+## 2026-11-29 — Audit step 3: one session definition, chronology tests
+
+Finding S3 and the M6 leakage checks in AUDIT_REPORT.md.
+
+- **`sessions.py` is the single definition of every session:**
+  - window, due time, deadline, nominal hours and minimum hourly bars;
+  - the information cut-off (`last_close_day`);
+  - hourly slicing.
+  - `engine`, `backtest` and `ranges` all use it now. Before, they each had their own copy.
+- **Backtest change:** overnight and Asia now include **Sunday-evening sessions**, using Friday's close, as the live app always has.
+  - Overnight drops from 61.8% to 60.2% and Asia from 61.8% to 59.2%.
+  - On Sunday evenings alone the models were below always-bullish: overnight 53.0% vs 61.5%, Asia 47.1% vs 50.0%.
+  - `model_stats.json` now has `by_evening` for both.
+- **Sunday-evening overnight and Asia calls report their Sunday-only backtest record,** with a "no edge on Sunday evenings" note in the app and the notification.
+  - The lean and score are unchanged; model v1 stays frozen and its fingerprint is the same.
+  - **Behaviour change:** the percentage shown on Sunday-evening calls drops to about 47–53%.
+- **Refactors:** `backtest.known_close` and `backtest.overnight_move` were pulled out so they can be tested; `ranges.walk_forward_hits` added.
+- **Tests:** `tests/test_sessions.py` (16 tests: windows, session days, DST 2024–2027, hourly slicing, no look-ahead in the NY overnight input, daily cut-off, GVZ timing, range walk-forward) and `tests/test_vault.py` (6 tests: round trip, unique salt/IV, wrong password, tampered ciphertext/tag/IV/salt, malformed input, and the Android fixture format). Plus the Sunday-evening tests. **44 Python tests in total.** Planted look-ahead bugs make them fail.
+
 ## 2026-11-29 — Audit step 2: honest reporting
 
 Findings M1–M4 and G2 in AUDIT_REPORT.md.

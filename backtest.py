@@ -29,6 +29,7 @@ import yfinance as yf
 
 import data
 import engine
+import sessions
 from data import ET
 
 START = "2010-01-01"
@@ -161,6 +162,22 @@ def fit_weights(V: pd.DataFrame, ret: pd.Series) -> dict:
 
 # ---------------------------------------------------------------- B: New York session from hourly data
 
+def known_close(daily_days, kind: str, day) -> pd.Timestamp | None:
+    """The last daily close the app would know when this call is due (sessions.last_close_day): for the
+    07:35 NY call the previous trading day, for the 17:30 calls the same day (Friday for Sunday evening)."""
+    cutoff = pd.Timestamp(sessions.last_close_day(kind, pd.Timestamp(day).date()))
+    known = [x for x in daily_days if x <= cutoff]
+    return known[-1] if known else None
+
+
+def overnight_move(h: pd.DataFrame, prev_day: pd.Timestamp, session_start) -> float | None:
+    """The NY model's 'overnight move' input: gold from 18:00 ET of the previous trading evening up to,
+    but not including, the bar at the NY session start (the live app reads it at ~07:45)."""
+    on_start = pd.Timestamp(prev_day.date(), tz=ET) + pd.Timedelta(hours=18)
+    on = h[(h.index >= on_start) & (h.index < session_start)]
+    return float(on["Close"].iloc[-1]) / float(on["Open"].iloc[0]) - 1 if len(on) else None
+
+
 def ny_session_dataset(daily: pd.DataFrame):
     h = yf.Ticker("GC=F").history(period="730d", interval="1h", auto_adjust=False)
     h = h.dropna(subset=["Close"])
@@ -170,47 +187,43 @@ def ny_session_dataset(daily: pd.DataFrame):
     rets, extra, snaps = {}, {}, []
     daily_days = list(daily.index)
     for d in days:
-        if pd.Timestamp(d).weekday() >= 5:
-            continue
-        day = h[h.index.date == d]
-        sess = day[(day.index.hour >= 8) & (day.index.hour < 17)]
-        if len(sess) < 6 or sess.index[0].hour != 8:
+        sess = sessions.hourly_slice(h, "ny", d)                 # 08:00-17:00 ET, as graded live
+        if sess is None:
             continue
         ref, fin = float(sess["Open"].iloc[0]), float(sess["Close"].iloc[-1])
-        # previous daily close and its snapshot (information available before the open)
-        prev_days = [x for x in daily_days if x.date() < d]
-        if not prev_days or prev_days[-1] not in snaps_by_day:
+        pd_ = known_close(daily_days, "ny", d)                   # information available before the open
+        if pd_ is None or pd_ not in snaps_by_day:
             continue
-        pd_ = prev_days[-1]
-        # overnight: from 18:00 ET of the previous trading evening to 08:00 today
-        on_start = pd.Timestamp(pd_.date(), tz=ET) + pd.Timedelta(hours=18)
-        on = h[(h.index >= on_start) & (h.index < sess.index[0])]
         key = pd.Timestamp(d)
-        if len(on):
-            m = float(on["Close"].iloc[-1]) / float(on["Open"].iloc[0]) - 1
+        m = overnight_move(h, pd_, sess.index[0])
+        if m is not None:
             extra[key] = engine.vote("overnight", "Overnight move", m / 0.006, 1.0, "", "price")
         snaps.append((key, snaps_by_day[pd_]))
         rets[key] = fin / ref - 1
     return snaps, extra, pd.Series(rets)
 
 
-def overnight_dataset(daily: pd.DataFrame, hours: int = 14, min_bars: int = 8):
-    """Votes from day t's close -> gold from 18:00 ET day t for `hours` hours
-    (14 = the overnight call, to 08:00; 8 = the Asia call, to 02:00)."""
+def overnight_dataset(daily: pd.DataFrame, hours: int | None = None, min_bars: int | None = None,
+                      kind: str | None = None):
+    """Votes from the last daily close before the call -> gold over the session (sessions.py windows).
+    kind 'overnight' = 18:00 -> 08:00, 'asia' = 18:00 -> 02:00. (`hours=8` still means Asia, for the
+    scripts in research/.) Sessions start Sunday-Thursday evenings, as live; Sunday evening uses Friday's
+    close. Until 2026-11-29 Sunday evenings were left out here although the app calls them live."""
+    kind = kind or ("asia" if hours == 8 else "overnight")
     h = yf.Ticker("GC=F").history(period="730d", interval="1h", auto_adjust=False).dropna(subset=["Close"])
     h.index = h.index.tz_convert(ET)
     snap_map = dict(snaps_from_daily(daily))
-    first = h.index[0].tz_localize(None).normalize()
+    snap_days = sorted(snap_map)
     rets, sn = {}, []
-    for d in sorted(snap_map):
-        if d < first:
+    for day in pd.date_range(h.index[0].tz_localize(None).normalize(), h.index[-1].tz_localize(None).normalize()):
+        seg = sessions.hourly_slice(h, kind, day.date())
+        if seg is None:
             continue
-        st = pd.Timestamp(d.date(), tz=ET) + pd.Timedelta(hours=18)
-        seg = h[(h.index >= st) & (h.index < st + pd.Timedelta(hours=hours))]
-        if len(seg) < min_bars:
+        known = known_close(snap_days, kind, day)
+        if known is None:
             continue
-        rets[d] = float(seg["Close"].iloc[-1]) / float(seg["Open"].iloc[0]) - 1
-        sn.append((d, snap_map[d]))
+        rets[day] = float(seg["Close"].iloc[-1]) / float(seg["Open"].iloc[0]) - 1
+        sn.append((day, snap_map[known]))
     return sn, pd.Series(rets)
 
 
@@ -443,6 +456,16 @@ def model_stats(V2, r2, V3, r3, sunday=None, asia=None, ranges=None):
                "post_freeze": dict(bucket(s[~dev], r[~dev], 0, 9), **{
                    "always_bullish_same": honest(s[~dev], r[~dev]).get("always_bullish_same"),
                    "from": str((frozen + pd.Timedelta(days=1)).date())})}
+        if kind in ("overnight", "asia"):
+            # Sunday-evening sessions follow the weekend gap and use Friday's data. They were left out of the
+            # backtest until 2026-11-29 although the app calls them live, so they get their own numbers.
+            sun = rd.index.weekday == 6
+            res["by_evening"] = {
+                "sunday": dict(bucket(sd[sun], rd[sun], 0, 9), always_bullish_same=honest(sd[sun], rd[sun]).get("always_bullish_same")),
+                "weekday": dict(bucket(sd[~sun], rd[~sun], 0, 9), always_bullish_same=honest(sd[~sun], rd[~sun]).get("always_bullish_same"))}
+            print(f"             by evening: Sunday {pct(res['by_evening']['sunday']['hit'])} (n={res['by_evening']['sunday']['n']}, "
+                  f"always bullish {pct(res['by_evening']['sunday']['always_bullish_same'])}), Mon-Thu "
+                  f"{pct(res['by_evening']['weekday']['hit'])} (n={res['by_evening']['weekday']['n']})")
         if kind == "sunday":
             res.update(gap_size=sunday["gap_size"], proxy_long=sunday["proxy_long"],
                        note="Made at 17:15 ET from the weekend move of gold-backed tokens (PAXG, XAUT), which trade "
@@ -562,7 +585,7 @@ def main():
     print(f"  always bullish overnight: hit {pct(((r3 > 0) & m).sum() / m.sum())}, avg {r3.mean() * 100:+.3f}% per session")
     fs2 = {"ny": fs2, "overnight": fs3}
 
-    s4, r4 = overnight_dataset(daily, hours=8, min_bars=5)          # Asia: 18:00 -> 02:00 ET
+    s4, r4 = overnight_dataset(daily, kind="asia")                   # Asia: 18:00 -> 02:00 ET
     V4 = vote_matrix(s4).loc[r4.index]
     model_stats(V2, r2, V3, r3, sunday_section(daily), (V4, r4), ranges_section())
 

@@ -15,6 +15,7 @@ import math
 
 import pandas as pd
 
+import sessions
 from data import ET
 
 # Big US releases inside the session (CPI, jobs report, Fed decision) make moves bigger: on those NY days
@@ -25,8 +26,8 @@ BIG_EVENTS = ("CPI", "Non-Farm", "Federal Funds Rate", "FOMC Statement")
 
 TARGET = 0.70          # share of sessions that should close inside the range
 WINDOW = 60            # recent sessions used to fit k
-HOURS = {"ny": 9.0, "overnight": 14.0, "asia": 8.0}      # NY 08:00-17:00, as measured below and graded live
-MIN_BARS = {"ny": 6, "overnight": 8, "asia": 5}
+HOURS = {k: sessions.hours(k) for k in ("ny", "overnight", "asia")}    # from sessions.py: 9, 14, 8
+MIN_BARS = {k: sessions.SPECS[k].min_bars for k in HOURS}
 
 
 def sigma_frac(gvz: float, kind: str) -> float:
@@ -39,23 +40,10 @@ def session_moves(hourly: pd.DataFrame, gvz: pd.Series, kind: str) -> pd.DataFra
     `gvz` is indexed by naive dates."""
     rows = []
     for d in sorted(set(hourly.index.date)):
-        wd = d.weekday()
-        if kind == "ny":
-            if wd >= 5:
-                continue
-            s0 = pd.Timestamp(d, tz=ET) + pd.Timedelta(hours=8)
-            s1 = pd.Timestamp(d, tz=ET) + pd.Timedelta(hours=17)
-            g_day = pd.Timestamp(d) - pd.Timedelta(days=1)          # yesterday's GVZ close
-        else:
-            if wd in (4, 5):                                        # no session starts Friday/Saturday evening
-                continue
-            s0 = pd.Timestamp(d, tz=ET) + pd.Timedelta(hours=18)
-            s1 = s0 + pd.Timedelta(hours=HOURS[kind])
-            g_day = pd.Timestamp(d)
-        seg = hourly[(hourly.index >= s0) & (hourly.index < s1)]
-        if len(seg) < MIN_BARS[kind] or seg.index[0] != s0:
+        seg = sessions.hourly_slice(hourly, kind, d)                # same windows as live grading
+        if seg is None:
             continue
-        g = gvz.asof(g_day)
+        g = gvz.asof(pd.Timestamp(sessions.last_close_day(kind, d)))  # GVZ as known when the call is due
         if g is None or pd.isna(g):
             continue
         ret = float(seg["Close"].iloc[-1]) / float(seg["Open"].iloc[0]) - 1
@@ -68,9 +56,15 @@ def fit_k(z: pd.Series) -> float:
     return float(z.iloc[-WINDOW:].quantile(TARGET))
 
 
+def walk_forward_hits(z: pd.Series, warmup: int = WINDOW) -> list[bool]:
+    """For each session after the warm-up: did it close inside a range whose k was fitted only on the
+    sessions before it? (z must be in time order.)"""
+    return [bool(z.iloc[i] <= fit_k(z.iloc[:i])) for i in range(warmup, len(z))]
+
+
 def walk_forward(z: pd.Series, warmup: int = WINDOW) -> dict:
     """Honest coverage: each session judged with k fitted only on the sessions before it."""
-    hits = [bool(z.iloc[i] <= fit_k(z.iloc[:i])) for i in range(warmup, len(z))]
+    hits = walk_forward_hits(z, warmup)
     if not hits:
         return {"coverage": None, "n": 0}
     h = len(hits) // 2

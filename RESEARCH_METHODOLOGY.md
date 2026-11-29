@@ -33,10 +33,12 @@ See `research/CANDIDATES.md`: about 40 models and screens across five session ty
 | Asia | 17:30 | 18:00 → 02:00 | as above, from 18:00 | before 02:00 |
 | Sunday gap | 17:15 Sun (10:00 preview) | Fri 17:00 → Sun 19:00 | last price before Fri 17:00 | before Sun 19:00 |
 
-- **Backtest:** uses the same windows on hourly bars, from the 08:00 / 18:00 open to the last bar's close.
+- **One definition:** `sessions.py` defines every window, used by live calls and grading (via `engine`), the backtest datasets and the range model (`sessions.hourly_slice`).
+- **Backtest:** uses the same windows on hourly bars, from the first bar's open (which must be at the session start) to the last bar's close.
+- **Information cut-off:** the latest daily close a call may use is set by `sessions.last_close_day`: the previous day for the 07:35 NY call, the same day for 17:30 calls, and Friday for Sunday evenings.
+- **Tests:** `tests/test_sessions.py` checks the windows; that no session spans a DST switch (2024–2027); and that the backtest and range inputs never use bars or closes from after the call. Planted look-ahead bugs make them fail.
 - **Before 2026-11-29:** live NY started at 08:20, which in practice graded from the 08:30 bar. On 48 days of 15m data that disagreed in direction with the 08:00 definition on 10% of days. Now aligned.
 - **Not handled:** US holidays and shortened sessions. They're called and graded like normal sessions.
-- **Partly separate code:** session windows still live in three places (`engine.*_window`, `backtest.py` datasets, `ranges.session_moves`). Tests check that they agree for NY, overnight and Asia.
 
 ## 4. Grading (rule v1, `store.GRADING`, `store.outcome`)
 
@@ -65,13 +67,26 @@ In-sample results from the 2026-11-29 run:
 | Model | Hit (n) | Wilson 95% | Block bootstrap 95% | Bullish / bearish / prev. session (same sessions) | Coverage | Flat |
 |---|---|---|---|---|---|---|
 | NY | 57.8% (415) | 53.0–62.5% | 53.7–61.7% | 52.8 / 47.2 / 49.8% | 78% | 12% |
-| Overnight | 61.8% (338) | 56.5–66.8% | 56.8–66.9% | 58.0 / 42.0 / 49.4% | 82% | 12% |
-| Asia | 61.8% (306) | 56.2–67.0% | 55.2–68.0% | 52.3 / 47.7 / 45.6% | 74% | 12% |
+| Overnight | 60.2% (422) | 55.5–64.8% | 55.9–64.7% | 58.5 / 41.5 / 48.6% | 83% | 12% |
+| Asia | 59.2% (377) | 54.1–64.0% | 53.6–65.0% | 51.7 / 48.3 / 49.2% | 73% | 13% |
 | Sunday | 70.5% (61) | 58.1–80.5% | 59.0–82.0% | 49.2 / 50.8 / **68.3%** | 87% | 15% |
 
+Overnight and Asia include **Sunday-evening sessions** since step 3 (2026-11-29). The live app had always called these sessions, but the backtest left them out. Including them lowered overnight from 61.8% to 60.2% and Asia from 61.8% to 59.2%. Split by evening:
+
+| | Sunday evenings | Always bullish, same Sunday sessions | Mon–Thu evenings |
+|---|---|---|---|
+| Overnight | 53.0% (83) | **61.5%** | 62.0% (339) |
+| Asia | 47.1% (70) | **50.0%** | 61.9% (307) |
+
+**On Sunday evenings neither model beat always-bullish.**
+- The models stay frozen, so the calls themselves are unchanged.
+- Sunday-evening calls now report this Sunday-only record in the app and the notification, with a "no edge on Sunday evenings" note (`engine.rate`, `tested.subset = "sunday_evening"`).
+- The Monday–Thursday models were chosen on data that excluded Sunday evenings, so the Sunday numbers are an honest (if small) out-of-selection check. They don't look good.
+
 What stands out:
-- **Sunday** barely beats the naive "same direction as last weekend" (70.5% vs 68.3%) on 61 weekends.
-- **Overnight's** edge over always-bullish is ~4 points; its lower interval bound (56.5%) is below always-bullish's 58.0%.
+- **Overnight's** edge over always-bullish on the same sessions is now **under 2 points** (60.2% vs 58.5%). Its interval easily includes always-bullish.
+- **Asia's** recent half is a tie with always-bullish (51.0% vs 50.5%). All of its edge is in the earlier half.
+- **Sunday gap** barely beats the naive "same direction as last weekend" (70.5% vs 68.3%) on 61 weekends.
 - **NY's** first half only tied always-bullish (56.5% vs 56.5%).
 
 ## 6. Statistical uncertainty

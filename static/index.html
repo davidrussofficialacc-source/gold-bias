@@ -631,6 +631,12 @@ function testedHTML(comb) {
   if (!t) return `<div class="tested untested">Not backtested · no price history for this call type</div>`;
   // A historical hit rate from the same data the model was chosen on, not a probability for this call.
   const p = Math.round(t.hit * 100);
+  if (t.subset === "sunday_evening") {
+    const ab = t.always_bullish != null ? Math.round(t.always_bullish * 100) : null;
+    return `<div class="tested meh" title="Sunday-evening sessions follow the weekend gap. In the backtest this model had no edge on them.">
+      <b>${p}%</b> in backtest (in-sample) · Sunday-evening ${SHORT[t.model] ? SHORT[t.model].toLowerCase() : ""} calls (${t.n})
+      ${ab != null && ab >= p ? `<span style="display:block;color:var(--amber);font-size:11.5px">No edge on Sunday evenings: always bullish got ${ab}%</span>` : ""}</div>`;
+  }
   return `<div class="tested ok" title="How often ${comb.grade} calls like this were right in the backtest. The model was chosen on that same data, so this is likely optimistic. It is not a probability for this call.">
     <b>${p}%</b> in backtest (in-sample) · ${comb.grade} ${SHORT[t.model] ? SHORT[t.model].toLowerCase() : ""} calls (${t.n})</div>`;
 }
@@ -864,6 +870,7 @@ function renderAccuracy() {
         last session's direction ${p(h.previous_session_same)}</div>
       <div class="sub2">Strong ${p(m.strong.hit)} (${m.strong.n}) · weak ${p(m.weak.hit)} (${m.weak.n}) · each half: ${p(m.halves[0].hit)} and ${p(m.halves[1].hit)}</div>
       ${h.coverage != null ? `<div class="sub2">Makes a call on ${p(h.coverage)} of sessions (neutral otherwise) · ${p(h.flat_share_of_calls)} of calls ended flat and aren't counted</div>` : ""}
+      ${m.by_evening ? `<div class="sub2">Sunday evenings: <b>${p(m.by_evening.sunday.hit)}</b> (${m.by_evening.sunday.n}) vs always bullish ${p(m.by_evening.sunday.always_bullish_same)} · Mon–Thu evenings ${p(m.by_evening.weekday.hit)} (${m.by_evening.weekday.n})</div>` : ""}
       ${pf ? `<div class="sub2">After the freeze (from ${esc(pf.from)}): ${pf.n ? `<b>${p(pf.hit)}</b> over ${pf.n} sessions vs ${p(pf.always_bullish_same)} always bullish` : "no sessions yet; fills in at each monthly re-test"}</div>` : ""}
       ${pl ? `<div class="sub2">Over ${pl.weekends} weekends since ${pl.from.slice(0, 4)} (approximate): ${p(pl.all.hit)}, vs ${p(pl.always_bullish)} for "always bullish"</div>` : ""}
       ${gs ? `<div class="sub2">Typical gap: ${gs.quiet_friday_pct.toFixed(2)}% after a quiet Friday, ${gs.big_friday_pct.toFixed(2)}% after a big one (Friday move ${gs.big_friday_threshold_pct}% or more)</div>` : ""}

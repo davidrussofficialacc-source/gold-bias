@@ -175,7 +175,7 @@ def make_call(kind: str, day: dt.date, replace: bool = False, trigger: str = "sc
         if nv:
             votes.append(nv)
         votes = engine.apply_profile(votes, kind, now)
-        combined = engine.rate(engine.combine(votes), kind, now)
+        combined = engine.rate(engine.combine(votes), kind, now, day=day)
         evs = relevant_events(data.calendar(), start, end)
         pos = data.positioning()
         extra = "" if pos.get("error") else (
@@ -249,7 +249,8 @@ def finish_writeups(refresh_news: bool = False) -> int:
 def call_alert(c: dict):
     comb = c["payload"]["combined"]
     t = comb.get("tested")
-    body = (f"{round(t['hit'] * 100)}% in backtest (in-sample)" if t else
+    noedge = bool(t and t.get("subset") == "sunday_evening" and (t.get("always_bullish") or 0) >= t["hit"])
+    body = (f"{round(t['hit'] * 100)}% in backtest (in-sample){', no edge on Sunday evenings' if noedge else ''}" if t else
             "No clear lean" if comb["lean"] == "neutral" else "Not backtested")
     hm = lambda iso: dt.datetime.fromisoformat(iso).strftime("%H:%M")
     rng = c["payload"].get("range")

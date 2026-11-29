@@ -82,6 +82,36 @@ class SameSessionBaselines(unittest.TestCase):
         self.assertEqual(B.honest(s, r)["previous_session_same"], 0.5)
 
 
+class SundayEveningRecord(unittest.TestCase):
+    """Overnight/Asia calls for a Sunday evening report the Sunday-evening backtest, not the overall one;
+    the call itself (lean, score) is untouched."""
+
+    def setUp(self):
+        import engine
+        self.engine, self.saved = engine, engine.MODEL_STATS
+        engine.MODEL_STATS = {"models": {"asia": {
+            "strong": {"hit": 0.64, "n": 97}, "weak": {"hit": 0.58, "n": 280},
+            "by_evening": {"sunday": {"hit": 0.471, "n": 70, "always_bullish_same": 0.5},
+                           "weekday": {"hit": 0.619, "n": 307}}}}}
+
+    def tearDown(self):
+        self.engine.MODEL_STATS = self.saved
+
+    def test_sunday_uses_sunday_numbers(self):
+        c = {"score": 0.6, "lean": "bullish", "confidence": 1.0}
+        sun = self.engine.rate(c, "asia", day=dt.date(2026, 11, 29))
+        tue = self.engine.rate(c, "asia", day=dt.date(2026, 12, 1))
+        self.assertEqual((sun["tested"]["hit"], sun["tested"]["n"], sun["tested"]["subset"]), (0.471, 70, "sunday_evening"))
+        self.assertEqual(sun["tested"]["always_bullish"], 0.5)
+        self.assertEqual((tue["tested"]["hit"], tue["tested"]["subset"]), (0.64, None))
+        self.assertEqual((sun["lean"], sun["score"], sun["grade"]), ("bullish", 0.6, "strong"))   # call unchanged
+
+    def test_ny_and_sunday_gap_unaffected(self):
+        c = {"score": 0.3, "lean": "bullish", "confidence": 1.0}
+        self.assertIsNone(self.engine.rate(c, "ny", day=dt.date(2026, 11, 29))["tested"])     # no ny stats here
+        self.assertIsNone(self.engine.rate({**c, "lean": "neutral"}, "asia", day=dt.date(2026, 11, 29))["tested"])
+
+
 class BlockBootstrap(unittest.TestCase):
     def test_reproducible_and_brackets_the_rate(self):
         hits = (np.random.default_rng(7).random(120) < 0.6).astype(float)

@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import datetime as dt
 
+import sessions
 from data import ET, move_since, now_et
 
 LEAN_THRESHOLD = 0.12
@@ -169,17 +170,27 @@ def _load_stats() -> dict:
 MODEL_STATS = _load_stats()
 
 
-def rate(combined: dict, kind: str, now: dt.datetime | None = None) -> dict:
+def rate(combined: dict, kind: str, now: dt.datetime | None = None, day: dt.date | None = None) -> dict:
     """Attach how often calls like this one were right in the (in-sample) backtest. `confidence` becomes that
     historical hit rate. It is NOT a probability for this call (see RESEARCH_METHODOLOGY.md)
-    (0.5 = untested), and `strength` keeps the raw 0-1 size of the score for the gauge."""
+    (0.5 = untested), and `strength` keeps the raw 0-1 size of the score for the gauge.
+    Overnight/Asia calls made for a Sunday evening use the Sunday-evening backtest numbers: those sessions
+    did much worse than Monday-Thursday ones (no edge over always-bullish), so the overall rate would mislead.
+    This changes only the reported record, never the call itself (the model stays frozen)."""
     prof = profile_for(kind, now)
     strong = abs(combined["score"]) >= STRONG
-    st = (MODEL_STATS.get("models", {}).get(prof or "") or {}).get("strong" if strong else "weak")
+    m = MODEL_STATS.get("models", {}).get(prof or "") or {}
+    st = m.get("strong" if strong else "weak")
+    subset = None
+    sun = (m.get("by_evening") or {}).get("sunday")
+    if kind in ("overnight", "asia") and day is not None and day.weekday() == 6 and sun and sun.get("n"):
+        st, subset = sun, "sunday_evening"
     out = dict(combined, strength=round(min(1.0, abs(combined["score"]) / 0.6), 2),
                grade="strong" if strong else "weak")
     if combined["lean"] != "neutral" and st and st.get("n"):
-        out.update(confidence=round(st["hit"], 3), tested={"hit": st["hit"], "n": st["n"], "model": prof})
+        out.update(confidence=round(st["hit"], 3),
+                   tested={"hit": st["hit"], "n": st["n"], "model": prof, "subset": subset,
+                           "always_bullish": st.get("always_bullish_same")})
     else:
         out.update(confidence=0.5, tested=None)
     return out
@@ -231,42 +242,28 @@ def model_fingerprint() -> str:
 
 
 # ---------------------------------------------------------------- sessions (US Eastern time)
-# When each call is due (ET). A call made before this is a preview and is remade at this time; the first
-# call made at or after it is the official one, the only one that is graded.
-DUE = {"ny": dt.time(7, 35), "overnight": dt.time(17, 30), "asia": dt.time(17, 30), "sunday": dt.time(17, 15)}
+# Defined once in sessions.py (also used by the backtest and the range model). These names are kept so
+# the rest of the app reads the same. A call made before its due time is a preview and is remade then;
+# the first call made at or after it is the official one, the only one that is graded.
+DUE = {k: s.due for k, s in sessions.SPECS.items()}
+due_time = sessions.due_time
+deadline = sessions.deadline
 
 
-def due_time(kind: str, day: dt.date) -> dt.datetime:
-    return dt.datetime.combine(day, DUE[kind], ET)
-
-
-def deadline(kind: str, day: dt.date) -> dt.datetime:
-    """After this the call can't be graded from its intended start: it is marked delayed.
-    Sunday is graded from Friday's close, so its deadline is the Sunday 18:00 reopen."""
-    if kind == "sunday":
-        return dt.datetime.combine(day, dt.time(18, 0), ET)
-    return {"ny": ny_window, "overnight": overnight_window, "asia": asia_window}[kind](day)[0]
-
-
-# NY is 08:00-17:00, the same window the backtest measured (it used 08:20 until 2026-11-29, which in
-# practice graded from the 08:30 bar while the backtest measured from 08:00; see AUDIT_REPORT.md S1).
 def ny_window(day: dt.date) -> tuple[dt.datetime, dt.datetime]:
-    return dt.datetime.combine(day, dt.time(8, 0), ET), dt.datetime.combine(day, dt.time(17, 0), ET)
+    return sessions.window("ny", day)
 
 
 def asia_window(evening: dt.date) -> tuple[dt.datetime, dt.datetime]:
-    return (dt.datetime.combine(evening, dt.time(18, 0), ET),
-            dt.datetime.combine(evening + dt.timedelta(days=1), dt.time(2, 0), ET))
+    return sessions.window("asia", evening)
 
 
 def overnight_window(evening: dt.date) -> tuple[dt.datetime, dt.datetime]:
-    return (dt.datetime.combine(evening, dt.time(18, 0), ET),
-            dt.datetime.combine(evening + dt.timedelta(days=1), dt.time(8, 0), ET))
+    return sessions.window("overnight", evening)
 
 
 def sunday_window(sunday: dt.date) -> tuple[dt.datetime, dt.datetime]:
-    friday = sunday - dt.timedelta(days=2)
-    return dt.datetime.combine(friday, dt.time(17, 0), ET), dt.datetime.combine(sunday, dt.time(19, 0), ET)
+    return sessions.window("sunday", sunday)
 
 
 def current_session(now: dt.datetime | None = None) -> dict:
