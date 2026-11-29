@@ -817,7 +817,7 @@ function renderResearch() {
 }
 function renderAlerts() {
   const A = S.alerts || [];
-  const icon = {call: "🔔", result: "🏁", problem: "⚠️", drift: "📉"};
+  const icon = {call: "🔔", result: "🏁", problem: "⚠️", drift: "📉", break: "⚡"};
   $("alerts").innerHTML = A.slice(0, 12).map(a => `<div class="hrow"><div><div class="a">${icon[a.kind] || "•"} ${esc(a.title)}</div>
       <div class="b">${esc(a.body)}</div></div><div class="b" style="white-space:nowrap">${tET(a.at)}</div></div>`).join("")
     || `<p class="empty">No alerts yet. New calls, results and any problems show up here and on your phone.</p>`;

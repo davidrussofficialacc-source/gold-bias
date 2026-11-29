@@ -27,18 +27,18 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Fetch the last published site (holds the encrypted data)
         run: git clone --depth 1 --branch pages "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" site || echo "first run"
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         id: py
         with:
           python-version: "3.12"
 
       # The whole installed environment is cached, so runs skip the ~12s install unless requirements change.
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6
         id: venv
         with:
           path: .venv

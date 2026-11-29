@@ -284,6 +284,41 @@ def health_alerts():
                         f"Re-test: {store.LABELS.get(w['kind'], w['kind'])} model weakened", w["text"])
 
 
+def range_alerts(now: dt.datetime):
+    """Once per call: tell the phone when gold has moved beyond the session's expected range. Only the
+    session in focus (the live call ending soonest), so Asia and overnight don't both fire at night.
+    Tested 2024-2026 (scratch breaks.py): a break happens in ~40% of sessions; afterwards gold finished
+    outside the range ~2 in 3 times, but kept going further only ~50% of the time (a coin flip)."""
+    live = []
+    for k in ("ny", "overnight", "asia"):
+        c = store.latest(k)
+        if not c or c.get("result") or not c["payload"].get("range"):
+            continue
+        s, e = dt.datetime.fromisoformat(c["start"]), dt.datetime.fromisoformat(c["end"])
+        if s <= now < e:
+            live.append((e, c))
+    if not live:
+        return
+    end, c = min(live, key=lambda x: x[0])
+    rng = c["payload"]["range"]
+    start = max(dt.datetime.fromisoformat(c["start"]), dt.datetime.fromisoformat(c["created"]))
+    ref = data.price_at("GC=F", start, "after")
+    g = data.snapshot().get("gold", {})
+    px, t = g.get("last"), g.get("time")
+    if not ref or not px or not t or now - dt.datetime.fromisoformat(t) > dt.timedelta(minutes=40):
+        return
+    move = px - ref[0]
+    if abs(move) <= rng["half"]:
+        return
+    lo, hi = ref[0] - rng["half"], ref[0] + rng["half"]
+    store.add_alert(
+        f"break:{c['id']}", "break",
+        f"{store.LABELS.get(c['kind'], c['kind'])}: gold broke {'above' if move > 0 else 'below'} the range",
+        f"Gold {px:,.1f}, {move:+.0f} since {ref[1].astimezone(ET):%H:%M} ET (range ±{rng['half']:.0f}: "
+        f"{lo:,.0f}–{hi:,.0f}). In testing, after a break like this gold finished the session outside the range "
+        f"about 2 in 3 times, but whether it kept going further was a coin flip.")
+
+
 def weekly_recap(now: dt.datetime):
     """Sunday from 09:30 ET: one alert summing up the past week's graded calls (Sunday to Saturday)."""
     if now.weekday() != 6 or now.time() < dt.time(9, 30):
@@ -324,6 +359,10 @@ def tick():
         log(f"graded {n} call(s)")
     health_alerts()
     weekly_recap(now)
+    try:
+        range_alerts(now)
+    except Exception as e:                      # a data hiccup must never break the run
+        log(f"range check failed: {e}")
 
 
 def scheduler():
