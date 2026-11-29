@@ -1,7 +1,8 @@
 name = "gold-bias-trigger"
 main = "worker.js"
 compatibility_date = "2026-11-01"
-workers_dev = true
+# No public URL needed: the worker only runs on its schedule.
+workers_dev = false
 
 [vars]
 REPO = "davidrussofficialacc-source/gold-bias"
