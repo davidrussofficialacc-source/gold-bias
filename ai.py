@@ -11,6 +11,7 @@ write-up to a plain template.
 from __future__ import annotations
 
 import json
+import os
 import re
 import threading
 import time
@@ -25,6 +26,7 @@ CLAUDE_DEFAULT = "claude-opus-5-5"
 GEMINI_DEFAULT = "gemini-4-hydrogen"
 GEMINI_FALLBACKS = ["gemini-3.8-flash", "gemini-3.6-flash"]
 GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
+GEMINI_BUDGET = int(os.environ.get("GEMINI_BUDGET", "150"))     # seconds per request, all retries included
 BETAS = ["server-side-fallback-2026-07-01"]
 
 _client = None
@@ -121,9 +123,16 @@ def _gemini_json(system: str, prompt: str, schema: dict, think: str | None = Non
     for m in [env.get("GEMINI_MODEL") or GEMINI_DEFAULT] + GEMINI_FALLBACKS:
         if m not in models:
             models.append(m)
+    # Time budget for the whole request, so a busy free tier can't hold a run up for minutes:
+    # whatever didn't finish is retried by the next run.
+    deadline = time.time() + GEMINI_BUDGET
     for model in models:
         attempts = [(m, t) for m in ("schema", "prompt") for t in ((think, None) if think else (None,))]
         for mode, level in attempts:
+            left = deadline - time.time()
+            if left < 8:
+                _last_error = f"Gemini too slow right now (gave up after {GEMINI_BUDGET}s)"
+                return None
             gen = {"responseMimeType": "application/json", "temperature": 0.3}
             if level:
                 gen["thinkingConfig"] = {"thinkingLevel": level}
@@ -138,7 +147,10 @@ def _gemini_json(system: str, prompt: str, schema: dict, think: str | None = Non
                 "generationConfig": gen,
             }
             try:
-                r = requests.post(GEMINI_URL.format(model=model), headers=headers, json=body, timeout=150)
+                r = requests.post(GEMINI_URL.format(model=model), headers=headers, json=body, timeout=min(150, left))
+            except requests.Timeout:
+                _last_error = f"Gemini {model} timed out"
+                break                                     # try the next model with what's left
             except requests.RequestException:
                 _last_error = "Could not reach the Gemini API"
                 return None

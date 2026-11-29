@@ -76,6 +76,8 @@ jobs:
 
       - name: AI news read and write-ups, publish again
         continue-on-error: true
+        env:
+          GEMINI_BUDGET: "45"      # per AI request: a busy Gemini can't hold up the next run for minutes
         run: >-
           python cloud_run.py --phase ai --task "${{ inputs.task || 'auto' }}" --prev publish --out publish-ai
           --repo "${{ github.repository }}"
