@@ -168,7 +168,7 @@ def make_call(kind: str, day: dt.date, replace: bool = False) -> dict:
         if nv:
             votes.append(nv)
         votes = engine.apply_profile(votes, kind, now)
-        combined = engine.combine(votes)
+        combined = engine.rate(engine.combine(votes), kind, now)
         evs = relevant_events(data.calendar(), start, end)
         pos = data.positioning()
         extra = "" if pos.get("error") else (
@@ -188,12 +188,20 @@ def make_call(kind: str, day: dt.date, replace: bool = False) -> dict:
         return store.get(kind, day)
 
 
-def ensure(kind: str, day: dt.date):
+def ensure(kind: str, day: dt.date, due: dt.datetime | None = None):
+    """Make the call if it doesn't exist. A call made early (a manual run before `due`) is only a
+    preview: once its scheduled time arrives it is remade with the data available then."""
     key = (kind, day)
-    if store.get(kind, day) or time.time() - _fail.get(key, 0) < 600:
+    if time.time() - _fail.get(key, 0) < 600:
+        return
+    have = store.get(kind, day)
+    early = bool(have and due and now_et() >= due and dt.datetime.fromisoformat(have["created"]) < due)
+    if have and not early:
         return
     try:
-        make_call(kind, day)
+        if early:
+            log(f"{kind} call for {day} was made early; remaking it at its scheduled time")
+        make_call(kind, day, replace=early)
     except Exception:
         _fail[key] = time.time()
         log(f"{kind} call for {day} failed:\n{traceback.format_exc(limit=3)}")
@@ -202,16 +210,17 @@ def ensure(kind: str, day: dt.date):
 def tick():
     now = now_et()
     wd, t, d = now.weekday(), now.time(), now.date()
+    at = lambda day, h, m: dt.datetime.combine(day, dt.time(h, m), ET)
     if wd < 5 and dt.time(7, 35) <= t < dt.time(17):   # 07:35 leaves room for GitHub's schedule delays
-        ensure("ny", d)
+        ensure("ny", d, at(d, 7, 35))
     if wd in (6, 0, 1, 2, 3) and t >= dt.time(17, 30):
-        ensure("overnight", d)
+        ensure("overnight", d, at(d, 17, 30))
     if wd < 5 and t < dt.time(8):
         prev = d - dt.timedelta(days=1)
         if prev.weekday() in (6, 0, 1, 2, 3):
-            ensure("overnight", prev)
+            ensure("overnight", prev, at(prev, 17, 30))
     if wd == 6 and dt.time(10) <= t < dt.time(18):
-        ensure("sunday", d)
+        ensure("sunday", d, at(d, 10, 0))
     n = store.grade_pending()
     if n:
         log(f"graded {n} call(s)")
@@ -241,7 +250,7 @@ def live_read() -> dict:
         if nv:
             votes.append(nv)
         votes = engine.apply_profile(votes, "now", now)
-        return {"combined": engine.combine(votes), "votes": votes, "at": now.isoformat(),
+        return {"combined": engine.rate(engine.combine(votes), "now", now), "votes": votes, "at": now.isoformat(),
                 "profile": engine.profile_for("now", now)}
     return data.cached("live", 90, build)
 
@@ -291,6 +300,7 @@ def state():
         "news": {k: v for k, v in nv.items() if k != "previews"},
         "history": store.history(),
         "stats": store.stats(),
+        "model": engine.MODEL_STATS,
         "ai": ai.status(),
         "log": log_lines[-12:],
     }

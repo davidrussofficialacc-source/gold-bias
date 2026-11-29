@@ -116,18 +116,61 @@ def gold_day_vote(snap: dict) -> dict | None:
 
 # ---------------------------------------------------------------- weights per call, from backtest.py
 # Weight 0 drops a factor. A negative weight flips its vote: in the overnight session gold has
-# tended to undo whatever the dollar, yields and its own day move did during the day.
-# News and the options pin have no history to test, so they keep small, hand-set weights.
+# tended to undo whatever the dollar and yields did during the day.
+#
+# Chosen 2026-11-29 by testing a few simple, pre-declared models on each half of 2 years of hourly
+# data separately (backtest.py, section D). Kept only what beat "always bullish" in BOTH halves:
+#   New York:  overnight move + trend (the overnight move was the one factor picked independently in
+#              both halves). Dollar, yields, VIX, stocks, momentum and silver failed that test.
+#   Overnight: dollar / 10y / real yields reversed, plus a bullish drift (gold rose on ~58% of nights);
+#              the drift size was tuned on one half and held up on the other.
+# News has no history to test, so it keeps a small hand-set weight. The options pin is untested
+# and was dropped.
 PROFILES = {
-    "ny": {"real": 2.0, "overnight": 2.0, "trend": 1.5, "dxy": 1.0, "rates": 0.5,
-           "vix": 0, "equities": 0, "momentum": 0, "silver": 0, "gold_day": 0,
-           "news": 1.0, "pin": 0.5, "session": 1.0},
-    "overnight": {"dxy": -1.0, "rates": -1.0, "real": -1.0, "gold_day": -1.0,
-                  "vix": 0, "equities": 0, "trend": 0, "momentum": 0, "silver": 0,
-                  "news": 1.0, "pin": 0.5, "session": 1.0},
+    "ny": {"overnight": 1.0, "trend": 1.0, "news": 0.5, "session": 1.0,
+           "real": 0, "dxy": 0, "rates": 0, "vix": 0, "equities": 0, "momentum": 0, "silver": 0,
+           "gold_day": 0, "pin": 0, "drift": 0},
+    "overnight": {"dxy": -1.0, "rates": -1.0, "real": -1.0, "drift": 1.0, "news": 0.5, "session": 1.0,
+                  "gold_day": 0, "vix": 0, "equities": 0, "trend": 0, "momentum": 0, "silver": 0, "pin": 0,
+                  "overnight": 0},
 }
 REVERSAL_NOTE = (" Backtest: overnight, gold has tended to reverse this daytime effect, "
                  "so this vote is flipped.")
+STRONG = 0.5          # |score| at or above this is a "strong" call (tested separately from weak ones)
+
+
+def drift_vote() -> dict:
+    return vote("drift", "Overnight drift", 1.0, 1.0,
+                "Over the last 2 years gold rose on about 58% of nights (Asia + London), so overnight calls "
+                "start with a small bullish tilt. A strong reversal signal can still outweigh it.", "price")
+
+
+# Tested accuracy of the current models, written by backtest.py (section D) to model_stats.json.
+def _load_stats() -> dict:
+    import json
+    from pathlib import Path
+    try:
+        return json.loads((Path(__file__).parent / "model_stats.json").read_text())
+    except Exception:
+        return {}
+
+
+MODEL_STATS = _load_stats()
+
+
+def rate(combined: dict, kind: str, now: dt.datetime | None = None) -> dict:
+    """Attach how often calls like this one were right in testing. `confidence` becomes that hit rate
+    (0.5 = untested), and `strength` keeps the raw 0-1 size of the score for the gauge."""
+    prof = profile_for(kind, now)
+    strong = abs(combined["score"]) >= STRONG
+    st = (MODEL_STATS.get("models", {}).get(prof or "") or {}).get("strong" if strong else "weak")
+    out = dict(combined, strength=round(min(1.0, abs(combined["score"]) / 0.6), 2),
+               grade="strong" if strong else "weak")
+    if combined["lean"] != "neutral" and st and st.get("n"):
+        out.update(confidence=round(st["hit"], 3), tested={"hit": st["hit"], "n": st["n"], "model": prof})
+    else:
+        out.update(confidence=0.5, tested=None)
+    return out
 
 
 def profile_for(kind: str, now: dt.datetime | None = None) -> str | None:
@@ -135,7 +178,8 @@ def profile_for(kind: str, now: dt.datetime | None = None) -> str | None:
         return kind
     if kind == "now":
         s = current_session(now)["name"]
-        return "ny" if s == "New York" else "overnight" if s in ("Asia", "London", "Daily break") else None
+        # At the weekend the next session is Sunday evening's Asia open, so read it with the overnight model.
+        return "ny" if s == "New York" else "overnight" if s in ("Asia", "London", "Daily break", "Weekend") else None
     return None
 
 
@@ -191,6 +235,8 @@ def current_session(now: dt.datetime | None = None) -> dict:
 def session_votes(kind: str, now: dt.datetime) -> list[dict]:
     """Extra votes that depend on which call we are making."""
     v = []
+    if profile_for(kind, now) == "overnight":
+        v.append(drift_vote())
     if kind == "ny":
         start = dt.datetime.combine(now.date() - dt.timedelta(days=3 if now.weekday() == 0 else 1), dt.time(18), ET)
         m = move_since("GC=F", start)

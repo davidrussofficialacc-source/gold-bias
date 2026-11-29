@@ -117,6 +117,21 @@
   .lean-meta { text-align: center; color: var(--muted); font-size: 13px; margin-top: 8px; position: relative; }
   .conf { display: flex; gap: 3px; justify-content: center; margin: 10px auto 0; position: relative; }
   .conf i { width: 16px; height: 5px; border-radius: 3px; background: rgba(255,255,255,.08); transition: background .4s; }
+  .tested { width: fit-content; margin: 12px auto 0; font-size: 12.5px; padding: 6px 12px; border-radius: 99px; position: relative;
+    background: rgba(255,255,255,.05); color: var(--muted); border: 1px solid var(--line); }
+  .tested b { color: var(--text); font-size: 13.5px; }
+  .tested.good { border-color: rgba(52,196,139,.4); } .tested.good b { color: var(--bull); }
+  .tested.ok b { color: var(--gold); }
+  .tested.meh b, .tested.untested { color: var(--muted); }
+  .acc { display: grid; gap: 10px; }
+  .accrow { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 10px; padding: 12px; border-radius: 14px;
+    background: rgba(255,255,255,.03); border: 1px solid var(--line); }
+  .accrow .t { font-weight: 600; font-size: 14px; }
+  .accrow .big { font-size: 22px; font-weight: 800; text-align: right; }
+  .accrow .sub2 { grid-column: 1 / -1; font-size: 12px; color: var(--muted); }
+  .accbar { grid-column: 1 / -1; position: relative; height: 8px; border-radius: 5px; background: rgba(255,255,255,.06); margin: 4px 0 2px; }
+  .accbar i { position: absolute; inset: 0 auto 0 0; border-radius: 5px; background: linear-gradient(90deg, var(--gold-deep), var(--gold2)); }
+  .accbar u { position: absolute; top: -3px; bottom: -3px; width: 2px; background: var(--text); opacity: .6; }
   .headline { text-align: center; font-size: 15px; font-weight: 500; margin: 16px auto 0; max-width: 520px; position: relative; }
   .progress { height: 4px; border-radius: 4px; background: rgba(255,255,255,.07); margin: 16px 0 4px; overflow: hidden; position: relative; }
   .progress > i { position: absolute; inset: 0 auto 0 0; border-radius: 4px; background: linear-gradient(90deg, var(--gold-deep), var(--gold2));
@@ -332,6 +347,10 @@
         <div id="hist" class="num"></div>
       </div>
       <div class="card">
+        <h2>Tested accuracy <span class="r" id="accsrc"></span></h2>
+        <div class="acc num" id="acc"></div>
+      </div>
+      <div class="card">
         <h2>Run now</h2>
         <div class="actions">
           <button class="btn gold" data-run="ny">Run NY call</button>
@@ -515,7 +534,8 @@ function renderHero() {
     swing(0); return;
   }
   const st = k === "now" ? {cls: "live", text: "● live read"} : callStatus(c);
-  const filled = Math.round(comb.confidence * 10);
+  const strength = comb.strength ?? comb.confidence;      // older calls have no separate strength
+  const filled = Math.round(strength * 10);
   const conf = Array.from({length: 10}, (_, i) => `<i style="${i < filled ? `background:${COLOR[comb.lean]}` : ""}"></i>`).join("");
   let headline, extra = "";
   if (k === "now") {
@@ -533,10 +553,19 @@ function renderHero() {
   $("hero").innerHTML = `<div class="hero-top"><span class="k">${LABEL[k]}</span><span class="status ${st.cls}">${st.text}</span></div>
     ${gaugeSVG(comb.score)}
     <div class="lean-big ${comb.lean}">${comb.lean.toUpperCase()}</div>
-    <div class="lean-meta num">score ${sgn(comb.score)} · ${Math.round(comb.confidence * 100)}% confidence</div>
+    <div class="lean-meta num">score ${sgn(comb.score)} · ${comb.grade ? comb.grade + " call" : Math.round(comb.confidence * 100) + "% confidence"}</div>
     <div class="conf">${conf}</div>
+    ${testedHTML(comb)}
     <p class="headline">${headline}</p>${extra}`;
   swing(Math.max(-1, Math.min(1, comb.score)) * 90);
+}
+// How often calls like this one were right when the model was tested (model_stats.json via engine.rate).
+function testedHTML(comb) {
+  if (!("grade" in comb) || comb.lean === "neutral") return "";
+  const t = comb.tested;
+  if (!t) return `<div class="tested untested">Not backtested · no price history for this call type</div>`;
+  const p = Math.round(t.hit * 100), cls = p >= 65 ? "good" : p >= 57 ? "ok" : "meh";
+  return `<div class="tested ${cls}"><b>${p}%</b> right in testing · ${comb.grade} ${SHORT[t.model] ? SHORT[t.model].toLowerCase() : ""} calls (${t.n})</div>`;
 }
 function swing(angle) {
   requestAnimationFrame(() => requestAnimationFrame(() => { const n = $("needle"); if (n) n.style.transform = `rotate(${angle}deg)`; lastAngle = angle; }));
@@ -688,6 +717,22 @@ function renderHistory() {
         <div class="b">${dayD(h.day)}${h.ref_price ? ` · ${fmt(h.ref_price)} → ${fmt(h.end_price)}` : ""}</div></div>${resultTag(h)}</div>`).join("")
     || `<p class="empty">No calls logged yet.</p>`;
   $("log").textContent = S.log.join("\n");
+  renderAccuracy();
+}
+function renderAccuracy() {
+  const M = S.model && S.model.models;
+  if (!M) { $("acc").innerHTML = `<p class="empty">No test results published yet.</p>`; return; }
+  const my = d => new Date(d + "T12:00:00Z").toLocaleDateString("en-US", {timeZone: "UTC", month: "short", year: "numeric"});
+  $("accsrc").textContent = `${my(S.model.tested_from)} → ${my(S.model.tested_to)}`;
+  const p = x => x == null ? "—" : Math.round(x * 100) + "%";
+  $("acc").innerHTML = ["overnight", "ny"].filter(k => M[k]).map(k => {
+    const m = M[k], ab = m.always_bullish;
+    return `<div class="accrow"><div class="t">${SHORT[k]} calls</div><div class="big">${p(m.all.hit)}</div>
+      <div class="accbar"><i style="width:${m.all.hit * 100}%"></i><u style="left:${ab * 100}%" title="always bullish"></u></div>
+      <div class="sub2">Strong calls <b>${p(m.strong.hit)}</b> (${m.strong.n}) · weak ${p(m.weak.hit)} (${m.weak.n}) · "always bullish" would get ${p(ab)} (white mark)</div>
+      <div class="sub2">Each half of the test period on its own: ${p(m.halves[0].hit)} and ${p(m.halves[1].hit)}</div></div>`;
+  }).join("") + `<div class="sub2 muted" style="font-size:12px">Sunday gap calls and the news factor can't be tested: there's no free history for them.
+    These are test results on past data, not a promise. The live record above shows how it really does.</div>`;
 }
 
 // ---- countdowns tick without re-rendering

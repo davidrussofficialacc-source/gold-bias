@@ -1,0 +1,88 @@
+{
+ "tested_from": "2024-07-09",
+ "tested_to": "2026-11-25",
+ "method": "Fixed weights scored on each half of ~2 years of hourly gold separately; the model was chosen because it beat 'always bullish' in both halves. News is not included (no history).",
+ "strong_threshold": 0.5,
+ "models": {
+  "ny": {
+   "weights": {
+    "overnight": 1.0,
+    "trend": 1.0
+   },
+   "sessions": 598,
+   "always_bullish": 0.5225,
+   "all": {
+    "hit": 0.5783,
+    "n": 415,
+    "ci95": 0.0481
+   },
+   "strong": {
+    "hit": 0.5911,
+    "n": 269,
+    "ci95": 0.0598
+   },
+   "weak": {
+    "hit": 0.5548,
+    "n": 146,
+    "ci95": 0.0811
+   },
+   "halves": [
+    {
+     "hit": 0.5646,
+     "n": 209,
+     "ci95": 0.0678
+    },
+    {
+     "hit": 0.5922,
+     "n": 206,
+     "ci95": 0.0683
+    }
+   ],
+   "halves_always_bullish": [
+    0.5683,
+    0.4753
+   ]
+  },
+  "overnight": {
+   "weights": {
+    "dxy": -1.0,
+    "rates": -1.0,
+    "real": -1.0,
+    "drift": 1.0
+   },
+   "sessions": 468,
+   "always_bullish": 0.5779,
+   "all": {
+    "hit": 0.6183,
+    "n": 338,
+    "ci95": 0.0533
+   },
+   "strong": {
+    "hit": 0.7165,
+    "n": 127,
+    "ci95": 0.087
+   },
+   "weak": {
+    "hit": 0.5592,
+    "n": 211,
+    "ci95": 0.0675
+   },
+   "halves": [
+    {
+     "hit": 0.6527,
+     "n": 167,
+     "ci95": 0.0758
+    },
+    {
+     "hit": 0.5848,
+     "n": 171,
+     "ci95": 0.0749
+    }
+   ],
+   "halves_always_bullish": [
+    0.6169,
+    0.5417
+   ]
+  }
+ }
+}

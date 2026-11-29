@@ -209,6 +209,51 @@ def overnight_dataset(daily: pd.DataFrame):
     return sn, pd.Series(rets)
 
 
+# ---------------------------------------------------------------- D: the app's current models, honestly
+
+STATS_OUT = Path(__file__).parent / "model_stats.json"
+
+
+def bucket(s: pd.Series, r: pd.Series, lo: float, hi: float) -> dict:
+    s, r = s.align(r, join="inner")
+    # same rule as engine.rate(): a directional call (|s| > LEAN_THRESHOLD) with lo <= |s| < hi
+    m = (r.abs() >= FLAT) & (s.abs() > engine.LEAN_THRESHOLD) & (s.abs() >= lo) & (s.abs() < hi)
+    n = int(m.sum())
+    hit = float((np.sign(s[m]) == np.sign(r[m])).mean()) if n else None
+    return {"hit": round(hit, 4) if hit is not None else None, "n": n,
+            "ci95": round(1.96 * math.sqrt(0.25 / n), 4) if n else None}
+
+
+def model_stats(V2, r2, V3, r3):
+    """Score the app's current NY and overnight weights (engine.PROFILES) on each half of the hourly data
+    and overall, split into strong (|score| >= engine.STRONG) and weak calls. Writes model_stats.json,
+    which the app shows next to every call. Untestable votes (news, live session move) are left out."""
+    V3 = V3.assign(drift=1.0)
+    out = {"tested_from": str(r2.index[0].date()), "tested_to": str(r2.index[-1].date()),
+           "method": "Fixed weights scored on each half of ~2 years of hourly gold separately; the model was "
+                     "chosen because it beat 'always bullish' in both halves. News is not included (no history).",
+           "strong_threshold": engine.STRONG, "models": {}}
+    print("\nD. THE APP'S CURRENT MODELS (engine.PROFILES)")
+    for kind, V, r in (("ny", V2, r2), ("overnight", V3, r3)):
+        w = {k: v for k, v in engine.PROFILES[kind].items() if v and k in V.columns}
+        s = score(V, w)
+        h = len(r) // 2
+        mv = r.abs() >= FLAT
+        res = {"weights": w, "sessions": int(len(r)),
+               "always_bullish": round(float(((r > 0) & mv).sum() / mv.sum()), 4),
+               "all": bucket(s, r, 0, 9), "strong": bucket(s, r, engine.STRONG, 9), "weak": bucket(s, r, 0, engine.STRONG),
+               "halves": [bucket(s.iloc[:h], r.iloc[:h], 0, 9), bucket(s.iloc[h:], r.iloc[h:], 0, 9)],
+               "halves_always_bullish": [round(float(((r.iloc[:h] > 0) & mv.iloc[:h]).sum() / mv.iloc[:h].sum()), 4),
+                                         round(float(((r.iloc[h:] > 0) & mv.iloc[h:]).sum() / mv.iloc[h:].sum()), 4)]}
+        out["models"][kind] = res
+        print(f"  {kind:<10} all {pct(res['all']['hit'])} (n={res['all']['n']})  strong {pct(res['strong']['hit'])} "
+              f"(n={res['strong']['n']})  weak {pct(res['weak']['hit'])} (n={res['weak']['n']})  "
+              f"halves {pct(res['halves'][0]['hit'])} / {pct(res['halves'][1]['hit'])}  "
+              f"always-bullish {pct(res['always_bullish'])} ({pct(res['halves_always_bullish'][0])} / {pct(res['halves_always_bullish'][1])})")
+    STATS_OUT.write_text(json.dumps(out, indent=1))
+    print(f"  saved {STATS_OUT.name}")
+
+
 def pct(x):
     return "—" if x is None or (isinstance(x, float) and math.isnan(x)) else f"{x * 100:.1f}%"
 
@@ -291,6 +336,8 @@ def main():
     m = r3.abs() >= FLAT
     print(f"  always bullish overnight: hit {pct(((r3 > 0) & m).sum() / m.sum())}, avg {r3.mean() * 100:+.3f}% per session")
     fs2 = {"ny": fs2, "overnight": fs3}
+
+    model_stats(V2, r2, V3, r3)
 
     OUT.parent.mkdir(exist_ok=True)
     OUT.write_text(json.dumps({"results": res, "fitted_weights": fit_w, "current_weights": CURRENT,
