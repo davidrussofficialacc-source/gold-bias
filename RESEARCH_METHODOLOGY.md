@@ -38,7 +38,10 @@ See `research/CANDIDATES.md`: about 40 models and screens across five session ty
 - **Information cut-off:** the latest daily close a call may use is set by `sessions.last_close_day`: the previous day for the 07:35 NY call, the same day for 17:30 calls, and Friday for Sunday evenings.
 - **Tests:** `tests/test_sessions.py` checks the windows; that no session spans a DST switch (2024–2027); and that the backtest and range inputs never use bars or closes from after the call. Planted look-ahead bugs make them fail.
 - **Before 2026-11-29:** live NY started at 08:20, which in practice graded from the 08:30 bar. On 48 days of 15m data that disagreed in direction with the 08:00 definition on 10% of days. Now aligned.
-- **Not handled:** US holidays and shortened sessions. They're called and graded like normal sessions.
+- **Holidays (`trading_calendar.py`, since 2026-11-29):**
+  - No call is made for a session whose exchange trade date is closed (New Year's Day, Good Friday, Christmas).
+  - Short sessions (US holidays, the days around Thanksgiving and Christmas) are still called, labelled, and flagged as thin when graded.
+  - The calendar was checked against ~2 years of hourly data: all 5 closures matched; short days had fewer bars or stopped early, apart from two holiday Mondays missing from Yahoo's data.
 
 ## 4. Grading (rule v1, `store.GRADING`, `store.outcome`)
 
@@ -111,7 +114,7 @@ What stands out:
 2. **Treasury real-yield timing:** the backtest uses day *d*'s official figure for the 17:30 overnight call. Whether it is always published by 17:30 is unverified (AUDIT_REPORT M6). Live falls back to the TIP ETF when it isn't.
 3. **Live vs backtest trend vote:** live compares the current price with the moving averages; the backtest uses the prior close.
 4. **News factor:** carries a small hand-set weight and is untested (no free headline history).
-5. **Holidays:** shortened sessions are not excluded.
+5. **Holidays:** closed days are skipped since 2026-11-29. Short sessions stay in the backtest and live record (flagged), and exact early-close times aren't modelled.
 6. **Missing inputs** are still dropped and the score re-weighted over the rest, as in the backtest. Since step 4 this is recorded per call (`payload.inputs`) and shown; a call is refused below 50% of the model's weight. The backtest has no equivalent of missing live data.
 
 ## 9. Model-change policy

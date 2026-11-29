@@ -72,18 +72,27 @@ public final class Schedule {
         return "";
     }
 
+    /** Key the server uses for slots with no call because of an exchange holiday ("2026-12-25|ny"). */
+    static String quietKey(String day, String expect) {
+        if (day == null || expect == null) return "";
+        String part = expect.equals("New York") ? "ny" : expect.startsWith("Sunday gap") ? "sunday"
+                : expect.contains("overnight") ? "evening" : "";
+        return part.isEmpty() ? "" : day + "|" + part;
+    }
+
     static void nextAlarm(Context ctx) {
         ZonedDateTime slot = nextSlot(ZonedDateTime.now(NY));
-        set(ctx, slot.toInstant().toEpochMilli(), 0, expected(slot));
+        set(ctx, slot.toInstant().toEpochMilli(), 0, expected(slot), slot.toLocalDate().toString());
     }
 
-    static void retry(Context ctx, int attempt, String expect) {
-        set(ctx, System.currentTimeMillis() + RETRY_MS, attempt, expect);
+    static void retry(Context ctx, int attempt, String expect, String day) {
+        set(ctx, System.currentTimeMillis() + RETRY_MS, attempt, expect, day);
     }
 
-    private static void set(Context ctx, long at, int attempt, String expect) {
+    private static void set(Context ctx, long at, int attempt, String expect, String day) {
         AlarmManager am = ctx.getSystemService(AlarmManager.class);
-        Intent i = new Intent(ctx, AlarmReceiver.class).putExtra("attempt", attempt).putExtra("expect", expect);
+        Intent i = new Intent(ctx, AlarmReceiver.class).putExtra("attempt", attempt).putExtra("expect", expect)
+                .putExtra("day", day);
         PendingIntent pi = PendingIntent.getBroadcast(ctx, 0, i,
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
         boolean exact = Build.VERSION.SDK_INT < 31 || am.canScheduleExactAlarms();

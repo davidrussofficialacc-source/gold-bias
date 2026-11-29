@@ -273,6 +273,12 @@ def current_session(now: dt.datetime | None = None) -> dict:
         return {"name": "Weekend", "open": False}
     if dt.time(17) <= t < dt.time(18):
         return {"name": "Daily break", "open": False}
+    # Exchange holiday: the evening reopen and the day belong to the next trade date; if that is closed, so is now.
+    import trading_calendar
+    td = trading_calendar.next_weekday(now.date()) if t >= dt.time(18) else now.date()
+    st, holiday = trading_calendar.status(td)
+    if st == "closed":
+        return {"name": f"Holiday ({holiday})", "open": False}
     if t >= dt.time(18) or t < dt.time(2):
         start_day = now.date() if t >= dt.time(18) else now.date() - dt.timedelta(days=1)
         return {"name": "Asia", "open": True, "start": dt.datetime.combine(start_day, dt.time(18), ET)}

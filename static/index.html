@@ -192,6 +192,15 @@
   details.bsec .bn { font-size: 11.5px; color: var(--dim); font-variant-numeric: tabular-nums; }
   details.bsec .watch { margin-bottom: 12px; }
   .brief #copybrief { margin-top: 12px; }
+  .bpick { display: flex; align-items: center; gap: 8px; margin: -4px 0 12px; font-size: 13px; color: var(--muted); }
+  .bpick span { flex: 1; text-align: center; font-weight: 600; color: var(--text); }
+  .bpick button { background: var(--panel2); border: 1px solid var(--line2); color: var(--text); border-radius: 10px;
+    min-width: 38px; height: 34px; font-size: 18px; cursor: pointer; }
+  .bpick button:disabled { opacity: .35; cursor: default; }
+  .bpick .bplatest { font-size: 12.5px; padding: 0 10px; }
+  .bout { margin-top: 8px; padding: 8px 10px; border-radius: 10px; font-size: 13px; background: var(--panel2); color: var(--text); }
+  .bout.win { border-left: 3px solid var(--bull); } .bout.loss { border-left: 3px solid var(--bear); }
+  .bout.flat { border-left: 3px solid var(--neu); }
   details.drv { border-top: 1px solid var(--line); }
   details.drv summary { list-style: none; cursor: pointer; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 7px 10px;
     align-items: center; padding: 11px 0; }
@@ -489,6 +498,9 @@ function etDate(y, m, d, h, mi) {          // New York wall time -> Date
 // preview plus the final call at 17:15 ET, when the gold tokens have priced most of the weekend.
 function nextCall() {
   const now = new Date(), slots = [];
+  // The server's list knows exchange holidays; the weekday rules below are only the fallback.
+  const up = (S && S.upcoming || []).map(u => [u.kind, new Date(u.due)]).filter(s => s[1] > now);
+  if (up.length) return up[0];
   for (let i = 0; i < 8; i++) {
     const p = etParts(new Date(now.getTime() + i * 864e5)), wd = p.wd;
     if (wd === "Sun") slots.push(["sunday", etDate(p.y, p.m, p.d, 10, 0)], ["sunday", etDate(p.y, p.m, p.d, 17, 15)]);
@@ -730,15 +742,21 @@ function briefOf(c) {
     : [sgnL ? "Nothing in the model argued the other way. The main risks are what it can't see: surprises in the data and the news." : "Votes split both ways; see all factors."];
   const change = [...(w.watch || [])];
   if (r && sgnL) change.push(`A move well beyond the expected range (${sgnL > 0 ? `below ${fmt(r.lo, 0)}` : `above ${fmt(r.hi, 0)}`}) would mean the session is going against the call harder than usual.`);
-  const q = p.inputs;
-  return {lean, conv, note, summary: w.summary || "", cutoff: m.created || c.created, why, against, change,
+  const q = p.inputs, g = p.grade || {};
+  const outcome = c.result && c.result !== "unofficial" && c.result !== "no data"
+    ? `Result: ${c.result.toUpperCase()}${c.move != null ? " " + pct(c.move) : ""}${c.ref_price ? ` · gold ${fmt(c.ref_price)} → ${fmt(c.end_price)}` : ""}`
+      + (r && r.inside != null ? ` · ${r.inside ? "stayed inside" : "moved beyond"} the expected range` : "")
+      + (g.thin ? " · thin session" : "") : "";
+  return {lean, conv, note, summary: w.summary || "", cutoff: m.created || c.created, why, against, change, outcome,
           data: q ? (q.status === "ok" ? "All inputs present and fresh." : `Incomplete data: ${q.text}.`) : "",
-          flags: [m.official === false ? `Preview: remade at ${tET(m.due)}` : "", m.delayed ? "Delayed: made after the session started" : ""].filter(Boolean)};
+          flags: [p.session_note || "", m.official === false ? `Preview: remade at ${tET(m.due)}` : "",
+                  m.delayed ? "Delayed: made after the session started" : ""].filter(Boolean)};
 }
 function briefText(c) {
   const b = briefOf(c), L = [];
   L.push(`${BRIEF_TITLE[c.kind].toUpperCase()} BRIEF · GOLD (GC) · ${dayD(c.day)}`);
   L.push(`${b.lean.toUpperCase()}: ${b.conv}`, b.note, "", b.summary, "", `Evidence cutoff: ${fullET(b.cutoff)} ET`);
+  if (b.outcome) L.push(b.outcome);
   if (b.flags.length) L.push(b.flags.join(" · "));
   L.push("", "Why this window:", ...b.why.map(x => "- " + x), "", "Opposing case:", ...b.against.map(x => "- " + x));
   if (b.change.length) L.push("", "What would change it:", ...b.change.map(x => "- " + x));
@@ -758,9 +776,49 @@ function renderBrief(c) {
     <p class="summary">${wp ? `<span class="muted">${esc(b.summary)} (AI write-up on the way…)</span>` : esc(b.summary)}</p>
     <div class="bconv"><b>${esc(b.conv)}</b><span>${esc(b.note)}</span></div>
     <div class="bcut">Evidence cutoff ${fullET(b.cutoff)} ET${b.flags.length ? ` · <b class="amber">${esc(b.flags.join(" · "))}</b>` : ""}</div>
+    ${b.outcome ? `<div class="bout ${c.result}">${esc(b.outcome)}</div>` : ""}
     ${sec(1, "Why this window", b.why, false)}${sec(2, "Opposing case", b.against, false)}${b.change.length ? sec(3, "What would change it", b.change, false) : ""}
     ${b.data ? `<div class="bcut" style="margin-top:10px">${esc(b.data)}</div>` : ""}
     <button class="more" id="copybrief" type="button">Copy brief</button></div>`;
+}
+
+// ---- Past briefs: briefs.enc (or /api/briefs) holds recent official calls; loaded only when you look back.
+let BRIEFS = null, shownBrief = null;
+const briefPick = {};                       // kind -> day being viewed (absent = latest)
+async function loadBriefs() {
+  if (BRIEFS) return BRIEFS;
+  try {
+    if (!STATIC) BRIEFS = await (await fetch("/api/briefs")).json();
+    else {
+      const r = await fetch("briefs.enc?t=" + Date.now(), {cache: "no-store"});
+      if (!r.ok) throw new Error(r.status);
+      BRIEFS = await decryptBlob(await r.text(), localStorage.getItem("gb_pw"));
+    }
+  } catch { BRIEFS = []; toast("Past briefs aren't available yet"); }
+  return BRIEFS;
+}
+function briefList(kind) {
+  const latest = S.calls[kind], seen = new Set(), out = [];
+  for (const c of [latest, ...(BRIEFS || []).filter(b => b.kind === kind)]) {
+    if (c && !seen.has(c.day)) { seen.add(c.day); out.push(c); }
+  }
+  return out.sort((a, b) => new Date(b.start) - new Date(a.start));
+}
+async function stepBrief(dir) {
+  if (dir === 0) { delete briefPick[sel]; renderDetail(); return; }
+  if (!BRIEFS) await loadBriefs();
+  const list = briefList(sel), i = Math.max(0, list.findIndex(c => c.day === briefPick[sel]));
+  const j = Math.min(list.length - 1, Math.max(0, i + (dir < 0 ? 1 : -1)));
+  if (j === i && dir < 0) toast("No older briefs yet");
+  if (j === 0) delete briefPick[sel]; else briefPick[sel] = list[j].day;
+  renderDetail();
+}
+function pickerHTML(list, i) {
+  const c = list[i];
+  return `<div class="bpick"><button type="button" data-bp="-1" aria-label="Older brief">‹</button>
+    <span>${dayD(c.day)}${i === 0 ? " · latest" : ""}</span>
+    <button type="button" data-bp="1" aria-label="Newer brief" ${i === 0 ? "disabled" : ""}>›</button>
+    ${i > 0 ? `<button type="button" class="bplatest" data-bp="0">Latest</button>` : ""}</div>`;
 }
 
 function renderDetail() {
@@ -769,10 +827,12 @@ function renderDetail() {
     votes = S.live.votes;
     body = `<p class="summary muted">The live read is recomputed from current prices ${STATIC ? "every 15 minutes" : "every 90 seconds"}; news uses the last AI read.</p>`;
   } else {
-    const c = S.calls[sel];
-    if (!c) { $("detail").innerHTML = `<h2>The read</h2><p class="empty">No call yet.</p>`; return; }
+    if (!S.calls[sel]) { $("detail").innerHTML = `<h2>The read</h2><p class="empty">No call yet.</p>`; return; }
+    const list = briefList(sel), i = Math.max(0, list.findIndex(c => c.day === briefPick[sel]));
+    const c = list[i];
+    shownBrief = c;
     votes = c.payload.votes;
-    body = renderBrief(c);
+    body = pickerHTML(list, i) + renderBrief(c);
   }
   const max = Math.max(...votes.map(v => Math.abs(v.value * v.weight)), .01);
   const rows = [...votes].sort((a, b) => Math.abs(b.value * b.weight) - Math.abs(a.value * a.weight)).map(v => {
@@ -783,13 +843,14 @@ function renderDetail() {
         <span class="dv num ${v.value > 0 ? "bullish" : v.value < 0 ? "bearish" : "neutral"}">${sgn(v.value)}</span>
       </summary><div class="dwhy">${esc(v.reason)}</div></details>`;
   }).join("");
-  const wp = sel !== "now" && S.calls[sel].payload.writeup_pending;
-  $("detail").innerHTML = `<h2>${sel === "now" ? "What's driving it" : "Brief"} <span class="r" title="${sel === "now" ? "" : esc(S.calls[sel].payload.writeup.source)}">${sel === "now" ? "" :
-      wp ? "AI write-up on the way…" : S.calls[sel].payload.writeup.source === "template" ? "quick write-up" : "AI write-up"}</span></h2>${body}
+  const shown = sel === "now" ? null : shownBrief, wp = shown && shown.payload.writeup_pending;
+  $("detail").innerHTML = `<h2>${sel === "now" ? "What's driving it" : "Brief"} <span class="r" title="${shown ? esc(shown.payload.writeup.source) : ""}">${!shown ? "" :
+      wp ? "AI write-up on the way…" : shown.payload.writeup.source === "template" ? "quick write-up" : "AI write-up"}</span></h2>${body}
     <h2 style="margin-top:14px">${sel === "now" ? "Factors" : "04 · All factors"} <span class="r">tap for why</span></h2>${rows}`;
+  document.querySelectorAll("#detail [data-bp]").forEach(b => b.onclick = () => stepBrief(Number(b.dataset.bp)));
   const cb = $("copybrief");
   if (cb) cb.onclick = async () => {
-    const text = briefText(S.calls[sel]);
+    const text = briefText(shownBrief || S.calls[sel]);
     try { await navigator.clipboard.writeText(text); toast("Brief copied"); }
     catch { const ta = document.createElement("textarea"); ta.value = text; document.body.appendChild(ta); ta.select();
             try { document.execCommand("copy"); toast("Brief copied"); } catch { toast("Couldn't copy"); } ta.remove(); }
@@ -958,7 +1019,7 @@ function renderResearch() {
 }
 function renderAlerts() {
   const A = S.alerts || [];
-  const icon = {call: "🔔", result: "🏁", problem: "⚠️", drift: "📉", break: "⚡"};
+  const icon = {call: "🔔", result: "🏁", problem: "⚠️", drift: "📉", break: "⚡", holiday: "📅"};
   $("alerts").innerHTML = A.slice(0, 12).map(a => `<div class="hrow"><div><div class="a">${icon[a.kind] || "•"} ${esc(a.title)}</div>
       <div class="b" style="white-space:pre-line">${esc(a.body)}</div></div><div class="b" style="white-space:nowrap">${tET(a.at)}</div></div>`).join("")
     || `<p class="empty">No alerts yet. New calls, results and any problems show up here and on your phone.</p>`;

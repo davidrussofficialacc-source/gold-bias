@@ -74,7 +74,8 @@ public final class Checker {
             List<Calls.Call> fresh = Calls.newSince(state, seen);
             SharedPreferences.Editor ed = p.edit().putString("fp", fp).putInt("seen", Math.max(seen, max))
                     .putString("state_now", state.optString("now", ""))
-                    .putString("widget", WidgetData.extract(state).toString());
+                    .putString("widget", WidgetData.extract(state).toString())
+                    .putString("quiet", quietList(state));
             if (state.has("alerts")) {
                 // The server sends every alert (new calls, results, failures, drift); show the new ones.
                 Alerts.Result r = Alerts.newSince(state, p.getInt("seen_alert", -1));
@@ -141,6 +142,18 @@ public final class Checker {
 
     static void notifyAlert(Context ctx, Alerts.Alert a) {
         post(ctx, 100000 + a.seq, a.title, a.body);
+    }
+
+    /** The server's list of slots with no call because of an exchange holiday, as "|day|part|day|part|". */
+    static String quietList(JSONObject state) {
+        org.json.JSONArray a = state.optJSONArray("quiet_slots");
+        StringBuilder b = new StringBuilder("|");
+        if (a != null) for (int i = 0; i < a.length(); i++) b.append(a.optString(i)).append('|');
+        return b.toString();
+    }
+
+    static boolean isQuiet(Context ctx, String key) {
+        return key != null && !key.isEmpty() && prefs(ctx).getString("quiet", "").contains("|" + key + "|");
     }
 
     /** The phone's own watchdog: an expected call never showed up (site down, data source down, or offline). */

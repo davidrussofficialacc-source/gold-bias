@@ -1,5 +1,19 @@
 # Changelog
 
+## 2026-11-29 — Holiday calendar, past briefs, brief notifications
+
+- **`trading_calendar.py`:** COMEX gold holidays, computed from the holiday rules (Easter for Good Friday; weekend holidays observed on the nearest weekday). Checked against ~2 years of hourly data (`research/calendar_check.py`).
+  - **Closed days:** no NY call, no overnight/Asia call the evening before, and no Sunday gap call if the closure falls on the Monday (`sessions.has_session`).
+  - **Short days:** calls are labelled ("Short session (Christmas Eve)…") in the brief, the notification and the AI write-up.
+  - **Alerts and status:** a heads-up alert goes out up to 3 days before each closure, and the live session reads "Holiday (Christmas)".
+  - **Schedule:** "Next call" uses the server's holiday-aware list (`state.upcoming`).
+  - **Phone:** the server publishes `state.quiet_slots`, and the phone's missing-call watchdog stays quiet on those slots. Ships in the next APK.
+- **Past briefs:** each run publishes `briefs.enc`, the last 120 official calls trimmed to what the Brief card needs (also at `/api/briefs`). The Brief card has a ‹ date › picker, loaded only when used. Past briefs show their result: win/loss, move, prices, and whether the range held.
+- **Brief notifications (`brief.py`):** each new call's notification is its brief.
+  - Title: session, lean and conviction.
+  - Text: the backtest record vs always bullish, session hours, range, the factors for and against, high-impact data, and any warnings.
+- **Tests:** `tests/test_calendar.py` (10), `tests/test_brief.py` (5), plus Android `holidaySlotsAreQuiet`. 73 Python tests in total.
+
 ## 2026-11-29 — Audit step 5: security
 
 Findings X1–X10 in AUDIT_REPORT.md.

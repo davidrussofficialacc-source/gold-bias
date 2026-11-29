@@ -67,6 +67,21 @@ public class VaultTest {
     }
 
     @Test
+    public void holidaySlotsAreQuiet() throws Exception {
+        assertEquals("2026-12-25|ny", Schedule.quietKey("2026-12-25", "New York"));
+        assertEquals("2026-12-24|evening", Schedule.quietKey("2026-12-24", "overnight / Asia"));
+        assertEquals("2026-12-27|evening", Schedule.quietKey("2026-12-27", "overnight / Asia / Sunday gap"));
+        assertEquals("2026-12-27|sunday", Schedule.quietKey("2026-12-27", "Sunday gap preview"));
+        assertEquals("", Schedule.quietKey("2026-12-01", ""));
+        assertEquals("", Schedule.quietKey(null, "New York"));
+        String list = Checker.quietList(new org.json.JSONObject("{\"quiet_slots\":[\"2026-12-24|evening\",\"2026-12-25|ny\"]}"));
+        assertTrue(list.contains("|2026-12-25|ny|"));
+        assertTrue(list.contains("|2026-12-24|evening|"));
+        assertTrue(!list.contains("|2026-12-24|ny|"));
+        assertEquals("|", Checker.quietList(new org.json.JSONObject("{}")));
+    }
+
+    @Test
     public void slotsSkipSaturdayAndFollowNewYorkTime() {
         // Saturday 12:00 ET -> Sunday 07:48 ET
         ZonedDateTime sat = ZonedDateTime.of(2026, 11, 28, 12, 0, 0, 0, Schedule.NY);

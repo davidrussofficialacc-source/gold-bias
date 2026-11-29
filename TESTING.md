@@ -1,12 +1,12 @@
-# Testing
+﻿# Testing
 
 ## Commands
 
 | What | Command | Where it runs |
 |---|---|---|
-| Python unit tests (58) | `python -m unittest discover -s tests -v` | locally and in `.github/workflows/tests.yml` on every push to Python or test files |
+| Python unit tests (73) | `python -m unittest discover -s tests -v` | locally and in `.github/workflows/tests.yml` on every push to Python or test files |
 | Worker auth tests (5) | `cd trigger && node --test` | locally and in `tests.yml` |
-| Android unit tests (9) | `gradle testReleaseUnitTest` in `android/` | CI only (`android.yml`); Gradle isn't installed locally |
+| Android unit tests (10) | `gradle testReleaseUnitTest` in `android/` | CI only (`android.yml`); Gradle isn't installed locally |
 | Android emulator smoke test | `android/smoke.sh` | CI only (`android.yml`, API 34 emulator) |
 | Backtest / re-test | `python backtest.py` | locally; monthly in `retest.yml` (writes `model_stats.json`) |
 
@@ -33,7 +33,7 @@ run with all network connections blocked passes.
 - **`tests/test_sessions.py`:**
   - session windows and days;
   - engine, ranges and backtest share one definition;
-  - no session spans a DST switch (2024–2027); UTC shifts with DST;
+  - no session spans a DST switch (2024â€“2027); UTC shifts with DST;
   - hourly slicing (first bar, minimum bars, Friday evening);
   - no look-ahead in the NY overnight input, the daily close used, GVZ timing and the range walk-forward.
 - **`tests/test_quality.py`:**

@@ -57,6 +57,8 @@ def notification(c: dict, model_stats: dict) -> tuple[str, str]:
     events = [e for e in p.get("events") or [] if e.get("impact") == "High"]
     if events:
         lines.append("Data: " + "; ".join(f"{e['title']} {e['time'][11:16]}" for e in events[:3]))
+    if p.get("session_note"):
+        lines.append("📅 " + p["session_note"])
     q = p.get("inputs") or {}
     if q.get("status") == "degraded":
         lines.append(f"⚠ Incomplete data: {q.get('text')}")

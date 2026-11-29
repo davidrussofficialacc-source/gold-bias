@@ -224,6 +224,27 @@ def week_summary(first: dt.date, last: dt.date) -> dict | None:
             "range_inside": sum(rng), "range_n": len(rng)}
 
 
+BRIEF_KEEP = ("combined", "votes", "range", "events", "inputs", "meta", "session_note", "grade", "gold_at_call")
+
+
+def briefs(limit: int = 120) -> list[dict]:
+    """Past official calls with what the Brief card needs (no options levels or research data), newest first.
+    Published as briefs.enc and loaded by the app only when you look back."""
+    with _conn() as c:
+        rows = [_row(r) for r in c.execute("""SELECT id, kind, day, created, start, "end", lean, score, ref_price,
+                    end_price, move, result, payload FROM calls ORDER BY start DESC LIMIT ?""", (limit,))]
+    out = []
+    for r in rows:
+        p = r.pop("payload")
+        if (p.get("meta") or {}).get("official") is False or r["result"] == "unofficial":
+            continue
+        w = p.get("writeup") or {}
+        r["payload"] = {k: p[k] for k in BRIEF_KEEP if k in p}
+        r["payload"]["writeup"] = {k: w.get(k) for k in ("headline", "summary", "watch", "source")}
+        out.append(r)
+    return out
+
+
 def range_stats() -> dict:
     """Live: how often sessions closed inside their expected range, per call type (target ~70%)."""
     out = {}

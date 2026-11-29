@@ -9,13 +9,15 @@ Reference and end prices (grading rule v1, store.grade_pending; the backtest use
   ny / overnight / asia: open of the first bar at/after max(session start, call time) -> close of the last
                          bar before the session end
   sunday:                last price before Friday 17:00 -> last price before Sunday 19:00
-Holidays and shortened sessions are NOT treated specially (see RESEARCH_METHODOLOGY.md, limitations).
+Exchange holidays (trading_calendar.py): no session on a closed trade date; short sessions are labelled.
 """
 from __future__ import annotations
 
 import datetime as dt
 from dataclasses import dataclass
 from zoneinfo import ZoneInfo
+
+import trading_calendar
 
 ET = ZoneInfo("America/New_York")
 
@@ -42,7 +44,19 @@ SPECS = {
 
 
 def has_session(kind: str, day: dt.date) -> bool:
-    return day.weekday() in SPECS[kind].start_days
+    """Is there a session (and so a call) of this kind for `day`? Weekday rules plus exchange holidays:
+    no session whose trade date the exchange is closed (trading_calendar)."""
+    if day.weekday() not in SPECS[kind].start_days:
+        return False
+    return not trading_calendar.is_closed(trading_calendar.trade_date(kind, day))
+
+
+def holiday_note(kind: str, day: dt.date) -> str | None:
+    """'Short session: Christmas Eve ...' when the session's trade date closes early."""
+    st, name = trading_calendar.status(trading_calendar.trade_date(kind, day))
+    if st == "short":
+        return f"Short session ({name}): the exchange stops trading early, so trading is thin."
+    return None
 
 
 def window(kind: str, day: dt.date) -> tuple[dt.datetime, dt.datetime]:

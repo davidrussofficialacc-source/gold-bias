@@ -62,5 +62,27 @@ class BriefNotification(unittest.TestCase):
         self.assertIn("Against: nothing in the model", b)
 
 
+class PastBriefs(__import__("test_live_record").TempDB):
+    def test_only_official_calls_with_a_trimmed_payload(self):
+        import datetime as dt
+        import store
+        from test_live_record import at
+        self.record(at(2026, 12, 1, 7, 45), day=dt.date(2026, 12, 1))                      # official
+        self.record(at(2026, 12, 2, 6, 0), day=dt.date(2026, 12, 2), trigger="manual")     # preview
+        self.record(at(2026, 12, 1, 9, 0), day=dt.date(2026, 12, 1), lean="bullish")       # re-run: archived
+        with store._conn() as c:
+            row = c.execute("SELECT id, payload FROM calls WHERE day='2026-12-01'").fetchone()
+            p = __import__("json").loads(row["payload"])
+            p.update(levels={"call_wall": 1}, research={"x": 1}, writeup={"headline": "h", "summary": "s", "watch": [],
+                                                                        "source": "ai"}, writeup_extra="long")
+            c.execute("UPDATE calls SET payload=?, result='win', move=0.004 WHERE id=?", (__import__("json").dumps(p), row["id"]))
+        b = store.briefs()
+        self.assertEqual([(x["day"], x["lean"], x["result"]) for x in b], [("2026-12-01", "bullish", "win")])
+        self.assertNotIn("levels", b[0]["payload"])
+        self.assertNotIn("research", b[0]["payload"])
+        self.assertEqual(b[0]["payload"]["writeup"], {"headline": "h", "summary": "s", "watch": [], "source": "ai"})
+        self.assertIn("meta", b[0]["payload"])
+
+
 if __name__ == "__main__":
     unittest.main()

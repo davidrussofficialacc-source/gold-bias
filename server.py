@@ -29,7 +29,9 @@ import data  # noqa: E402
 import engine  # noqa: E402
 import quality  # noqa: E402
 import ranges  # noqa: E402
+import sessions  # noqa: E402
 import store  # noqa: E402
+import trading_calendar  # noqa: E402
 from data import ET, now_et  # noqa: E402
 
 ROOT = Path(__file__).parent
@@ -206,6 +208,9 @@ def make_call(kind: str, day: dt.date, replace: bool = False, trigger: str = "sc
         rng = ranges.session_range(kind, snap.get("gold", {}).get("last"), engine.MODEL_STATS, evs)
         if rng:
             extra += "\n" + ranges.describe(rng)
+        note = sessions.holiday_note(kind, day)          # e.g. Christmas Eve: the exchange stops early
+        if note:
+            extra += f"\n{note}"
         writeup = ai.write_call(kind, combined, votes, levels, news, evs, extra, use_ai=AI_INLINE)
         # Recorded with every call so the untestable inputs can be tested once enough calls are graded.
         research = {"news_score": news.get("news_score"), "news_source": news.get("source"),
@@ -213,7 +218,7 @@ def make_call(kind: str, day: dt.date, replace: bool = False, trigger: str = "sc
                     "high_impact": [e["title"] for e in evs if e.get("impact") == "High"],
                     "medium_impact": [e["title"] for e in evs if e.get("impact") == "Medium"],
                     "atm_iv": (levels or {}).get("atm_iv"), "expected_move": (levels or {}).get("expected_move")}
-        payload = {"combined": combined, "votes": votes, "writeup": writeup, "levels": levels,
+        payload = {"session_note": note, "combined": combined, "votes": votes, "writeup": writeup, "levels": levels,
                    "events": evs, "news_themes": news.get("themes"), "news_source": news.get("source"),
                    "gold_at_call": snap.get("gold", {}).get("last"), "research": research, "range": rng,
                    "inputs": inputs}
@@ -358,6 +363,47 @@ def range_alerts(now: dt.datetime):
         f"about 2 in 3 times, but whether it kept going further was a coin flip.")
 
 
+def upcoming_calls(now: dt.datetime, n: int = 6) -> list[dict]:
+    """The next scheduled calls (kind, day, due), skipping weekends and exchange holidays."""
+    out = []
+    for i in range(0, 14):
+        day = now.date() + dt.timedelta(days=i)
+        for kind in ("ny", "sunday", "overnight", "asia"):
+            due = engine.due_time(kind, day)
+            if sessions.has_session(kind, day) and due > now:
+                out.append({"kind": kind, "day": day.isoformat(), "due": due.isoformat()})
+    return sorted(out, key=lambda x: x["due"])[:n]
+
+
+QUIET_KIND = {"ny": "ny", "overnight": "evening", "asia": "evening", "sunday": "sunday"}
+
+
+def quiet_slots(now: dt.datetime, days: int = 21) -> list[str]:
+    """'YYYY-MM-DD|ny' / '|evening' / '|sunday' slots where weekday rules would expect a call but a holiday means
+    none comes. The phone reads this so its missing-call watchdog stays quiet on holidays."""
+    out = []
+    for i in range(days):
+        day = now.date() + dt.timedelta(days=i)
+        for kind in ("ny", "overnight", "sunday"):
+            if day.weekday() in sessions.SPECS[kind].start_days and not sessions.has_session(kind, day):
+                out.append(f"{day.isoformat()}|{QUIET_KIND[kind]}")
+    return out
+
+
+def holiday_alerts(now: dt.datetime):
+    """One heads-up, up to 3 days ahead, for each day the gold market is closed."""
+    for i in range(1, 4):
+        day = now.date() + dt.timedelta(days=i)
+        st, name = trading_calendar.status(day)
+        if st != "closed" or day.weekday() >= 5:
+            continue
+        nxt = next((c for c in upcoming_calls(dt.datetime.combine(day, dt.time(0), ET), 1)), None)
+        store.add_alert(f"holiday:{day.isoformat()}", "holiday", f"Gold market closed {day:%a %b} {day.day} ({name})",
+                        f"No New York call that day and no overnight/Asia call the evening before."
+                        + (f" Next call: {store.LABELS[nxt['kind']]} {dt.datetime.fromisoformat(nxt['due']):%a %H:%M} ET."
+                           if nxt else ""))
+
+
 def weekly_recap(now: dt.datetime):
     """Sunday from 09:30 ET: one alert summing up the past week's graded calls (Sunday to Saturday)."""
     if now.weekday() != 6 or now.time() < dt.time(9, 30):
@@ -381,21 +427,24 @@ def weekly_recap(now: dt.datetime):
 def tick():
     now = now_et()
     wd, t, d = now.weekday(), now.time(), now.date()
-    due = engine.due_time
-    if wd < 5 and engine.DUE["ny"] <= t < dt.time(17):   # 07:35 leaves room for GitHub's schedule delays
+    due, has = engine.due_time, sessions.has_session         # has_session knows weekends and exchange holidays
+    if has("ny", d) and engine.DUE["ny"] <= t < dt.time(17):   # 07:35 leaves room for GitHub's schedule delays
         ensure("ny", d, due("ny", d))
-    if wd in (6, 0, 1, 2, 3) and t >= engine.DUE["overnight"]:
-        ensure("overnight", d, due("overnight", d))
-        ensure("asia", d, due("asia", d))
-    if wd < 5 and t < dt.time(8):
+    if t >= engine.DUE["overnight"]:
+        if has("overnight", d):
+            ensure("overnight", d, due("overnight", d))
+        if has("asia", d):
+            ensure("asia", d, due("asia", d))
+    if t < dt.time(8):
         prev = d - dt.timedelta(days=1)
-        if prev.weekday() in (6, 0, 1, 2, 3):
+        if has("overnight", prev):
             ensure("overnight", prev, due("overnight", prev))
-            if t < dt.time(2):                       # catch-up only while the Asia window is still open
-                ensure("asia", prev, due("asia", prev))
+        if t < dt.time(2) and has("asia", prev):      # catch-up only while the Asia window is still open
+            ensure("asia", prev, due("asia", prev))
     # Sunday gap: a 10:00 preview, remade at 17:15 when the gold tokens have priced most of the weekend.
-    if wd == 6 and dt.time(10) <= t < dt.time(18):
+    if has("sunday", d) and dt.time(10) <= t < dt.time(18):
         ensure("sunday", d, due("sunday", d))
+    holiday_alerts(now)
     n = store.grade_pending()
     if n:
         log(f"graded {n} call(s)")
@@ -456,6 +505,11 @@ def news_view() -> dict:
             "items": out, "previews": previews}
 
 
+@app.get("/api/briefs")
+def briefs_api():
+    return store.briefs()
+
+
 @app.get("/api/state")
 def state():
     now = now_et()
@@ -496,6 +550,9 @@ def state():
         "research": store.research_status(),
         "ranges_live": store.range_stats(),
         "pipeline": dict(PIPE, data=data_health(snap)),
+        "upcoming": upcoming_calls(now),
+        "holidays": trading_calendar.upcoming(now.date()),
+        "quiet_slots": quiet_slots(now),
         "alerts": store.alerts(),
         "ai": ai.status(),
         "log": log_lines[-12:],

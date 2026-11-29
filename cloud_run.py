@@ -151,6 +151,8 @@ def main():
     with tarfile.open(fileobj=buf, mode="w:gz") as t:
         t.add(DATA, arcname="data")
     (out / "data.enc").write_text(vault.encrypt(buf.getvalue(), pw))
+    # Past briefs, for the app's date picker (loaded only when you look back, so polling stays small).
+    (out / "briefs.enc").write_text(vault.encrypt(json.dumps(store.briefs(), default=str).encode(), pw))
     calls = {k: (v["lean"] if v else None) for k, v in st["calls"].items()}
     print(f"published: live {st['live']['combined']['lean']}, calls {calls}, AI {st['ai']['label']}")
 
