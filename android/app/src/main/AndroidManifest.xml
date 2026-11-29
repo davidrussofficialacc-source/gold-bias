@@ -37,9 +37,8 @@
             </intent-filter>
         </receiver>
 
-        <!-- Home-screen widget. Exported only so the system (and the emulator test) can ask it to refresh;
-             a refresh just redraws and checks for new data. -->
-        <receiver android:name=".Widget" android:exported="true" android:label="Gold Bias">
+        <!-- Home-screen widget. Not exported: only the system sends it refreshes. -->
+        <receiver android:name=".Widget" android:exported="false" android:label="Gold Bias">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>

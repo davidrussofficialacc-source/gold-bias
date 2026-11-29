@@ -23,11 +23,9 @@ adb shell dumpsys alarm | grep -q "$PKG" && echo "ok: call-time alarm set" || { 
 adb shell cmd jobscheduler run -f $PKG 1 && echo "ok: background check ran" || { echo "FAIL: job did not run"; fail=1; }
 sleep 10
 
-# Home-screen widget is registered, and a refresh request runs without crashing
+# Home-screen widget is registered (only the system may send it refreshes; the background check above
+# already ran its redraw path)
 adb shell dumpsys appwidget | grep -q "goldbias.Widget" && echo "ok: widget registered" || { echo "FAIL: widget not registered"; fail=1; }
-adb shell am broadcast -a android.appwidget.action.APPWIDGET_UPDATE -n $PKG/.Widget --eia appWidgetIds 1 > /dev/null 2>&1 \
-  && echo "ok: widget refresh ran" || { echo "FAIL: widget refresh"; fail=1; }
-sleep 8
 
 # Reboot path: re-schedules without crashing
 adb shell am broadcast -a android.intent.action.MY_PACKAGE_REPLACED -p $PKG > /dev/null 2>&1 || true
