@@ -14,6 +14,10 @@
   - **Decoys:** the same test on levels half an expected range away from each wall.
   - Results go in `payload.level_test`; the summary is in `research_status().walls`. The app's Research panel shows progress; judging needs 30 touched walls.
 - The Levels tab now labels the walls "untested".
+- **Fix, same day:**
+  - Lines are anchored to the first bar at or after generation (`xloc.bar_index`). When the generation time fell in a market closure, the time-anchored lines collapsed into one vertical stroke.
+  - Levels within 0.3% of each other now share one stacked label instead of overprinting.
+  - Checked in TradingView's live Pine checker, which flagged a planted error and nothing else.
 - **Tests:** `tests/test_levels.py` (8). 81 Python tests in total.
 
 ## 2026-11-29 — Holiday calendar, past briefs, brief notifications

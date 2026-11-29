@@ -660,24 +660,48 @@ def pine_script(lv: dict, now: dt.datetime, rng: tuple[str, dict] | None = None)
     if rng:
         out.append('showRange = input.bool(true, "Session range (tested)", group="Show")')
     out += ['showText = input.bool(true, "Labels at the right edge", group="Show")',
-            'showInfo = input.bool(true, "Age box", group="Show")', ""]
+            'showInfo = input.bool(true, "Age box", group="Show")', "",
+            # Lines start at the first bar at/after the time the levels were made. (Anchoring them to that time
+            # directly failed when it fell in a market closure: both ends landed on one point, drawn vertically.)
+            "var int genBar = na",
+            "if na(genBar) and time >= gen",
+            "    genBar := bar_index",
+            "startBar = na(genBar) ? bar_index : genBar", ""]
+    color_of = {}
     for var, name, value, col, sw in levels:
         c = PINE_COLORS[col]
         c = c if c.startswith("color.new") else f"color.new({c}, 0)"
+        color_of[var] = c
         out += [
             f'{var} = input.float({value}, "{name}", group="Levels (from the app)")',
             f"var line {var}Ln = na",
-            f"var label {var}Lb = na",
             f'plot({sw} ? {var} : na, "{name}", {c}, display=display.price_scale)',
-            "if barstate.islast and " + sw,
-            f"    if na({var}Ln)",
-            f"        {var}Ln := line.new(gen, {var}, gen + 60000, {var}, xloc=xloc.bar_time, extend=extend.right, "
+            f"if barstate.islast and {sw} and na({var}Ln)",
+            f"    {var}Ln := line.new(startBar, {var}, startBar + 1, {var}, xloc=xloc.bar_index, extend=extend.right, "
             f"color={c}, width=2)",
-            "    if showText",
-            f"        label.delete({var}Lb)",
-            f'        {var}Lb := label.new(bar_index + 2, {var}, "{name} " + str.tostring({var}, "#.0"), '
-            f"style=label.style_label_left, color=color.new(color.black, 100), textcolor={c}, size=size.small)",
             ""]
+    # Labels: levels within ~0.3% of each other share one stacked label, so their text doesn't overprint.
+    tol = spot * 0.003
+    clusters: list[list] = []
+    for lvl in sorted(levels, key=lambda x: -x[2]):
+        if clusters and clusters[-1][-1][2] - lvl[2] <= tol:
+            clusters[-1].append(lvl)
+        else:
+            clusters.append([lvl])
+    for i, cl in enumerate(clusters):
+        tc = color_of[cl[0][0]] if len(cl) == 1 else "color.new(color.white, 15)"
+        y = cl[0][0] if len(cl) == 1 else "(" + " + ".join(x[0] for x in cl) + f") / {len(cl)}"
+        out += [f"var label lb{i} = na",
+                "if barstate.islast",
+                f"    label.delete(lb{i})",
+                f'    t{i} = ""']
+        for var, name, value, col, sw in cl:
+            out += [f"    if {sw}",
+                    f'        t{i} += (t{i} == "" ? "" : "\\n") + "{name} " + str.tostring({var}, "#.0")']
+        out += [f'    if showText and t{i} != ""',
+                f"        lb{i} := label.new(bar_index + 2, {y}, t{i}, style=label.style_label_left, "
+                f"color=color.new(color.black, 100), textcolor={tc}, size=size.small)",
+                ""]
     out += [
         "var table info = table.new(position.top_right, 1, 1)",
         "if barstate.islast and showInfo",

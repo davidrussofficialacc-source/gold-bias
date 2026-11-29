@@ -83,12 +83,27 @@ class PineScript(unittest.TestCase):
         for var, sw in (("callW", "showWalls"), ("putW", "showWalls"), ("flip", "showFlip"), ("pain", "showPain"),
                         ("emHi", "showEM"), ("rngHi", "showRange"), ("rngLo", "showRange")):
             self.assertIn(f"plot({sw} ? {var} : na", s)                 # price tag follows the switch
-            self.assertIn(f"if barstate.islast and {sw}", s)            # line and label only when switched on
-            self.assertIn(f"label.delete({var}Lb)", s)                  # label re-placed at the right edge
+            self.assertIn(f"if barstate.islast and {sw} and na({var}Ln)", s)   # line only when switched on
+            self.assertIn(f'"{dict(callW="Call wall", putW="Put wall", flip="Gamma flip", pain="Max pain", emHi="EM high", rngHi="New York range high", rngLo="New York range low")[var]} " + str.tostring({var}', s)
         self.assertNotIn("barstate.islastconfirmedhistory", s)          # the old floating labels
         self.assertNotIn("trackprice", s)                               # no lines painted over past bars
-        self.assertIn("xloc=xloc.bar_time", s)                          # lines start when the levels were made
+        # lines anchored to a real bar (a time inside a market closure made them collapse into a vertical stub)
+        self.assertNotIn("xloc.bar_time", s)
+        self.assertIn("startBar + 1", s)
+        self.assertIn("xloc=xloc.bar_index, extend=extend.right", s)
         self.assertIn("table.new(position.top_right", s)                # age box fixed in the corner
+
+    def test_close_levels_share_one_label(self):
+        s = self.script(("New York", {"hi": 3715.2, "lo": 3634.0}))
+        # put wall 3644.2, range low 3634.0 and max pain 3633.2 are within 0.3% (~11 pts): one stacked label
+        block = s[s.index("var label lb"):]
+        clusters = [b for b in block.split("var label lb")[1:]]
+        stacked = [c for c in clusters if "Put wall" in c]
+        self.assertEqual(len(stacked), 1)
+        self.assertIn("Max pain", stacked[0])
+        self.assertIn("New York range low", stacked[0])
+        self.assertIn('"\\n"', stacked[0])                               # lines separated inside the label
+        self.assertNotIn("Put wall", "".join(c for c in clusters if c is not stacked[0]))
 
     def test_no_session_range_when_none(self):
         s = self.script()
