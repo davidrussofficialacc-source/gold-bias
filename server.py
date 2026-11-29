@@ -27,6 +27,7 @@ import ai  # noqa: E402
 import brief  # noqa: E402
 import data  # noqa: E402
 import engine  # noqa: E402
+import levels_test  # noqa: E402
 import quality  # noqa: E402
 import ranges  # noqa: E402
 import sessions  # noqa: E402
@@ -404,6 +405,109 @@ def holiday_alerts(now: dt.datetime):
                            if nxt else ""))
 
 
+LEVELS_FILE = ROOT / "data" / "levels_last.json"     # the walls as of the last "levels changed" alert
+LEVEL_KEYS = {"call_wall": "Call wall", "put_wall": "Put wall", "gamma_flip": "Gamma flip"}
+
+
+def levels_alert(now: dt.datetime, lv: dict | None = None):
+    """Once a day at most: the options walls moved enough (0.3% of price) that a TradingView script copied earlier
+    is out of date. The first run only records the levels."""
+    import json
+    if now.weekday() >= 5 or not (dt.time(6) <= now.time() < dt.time(17)):
+        return
+    lv = lv if lv is not None else data.gold_levels()
+    if not lv or lv.get("error") or not lv.get("gc_spot"):
+        return
+    cur = {k: lv.get(k) for k in LEVEL_KEYS if lv.get(k)}
+    last = json.loads(LEVELS_FILE.read_text()) if LEVELS_FILE.exists() else None
+    if not last:
+        LEVELS_FILE.parent.mkdir(exist_ok=True)
+        LEVELS_FILE.write_text(json.dumps(cur))
+        return
+    tol = lv["gc_spot"] * 0.003
+    moved = [(k, last[k], v) for k, v in cur.items() if k in last and abs(v - last[k]) >= tol]
+    if moved and store.add_alert(f"levels:{now.date().isoformat()}", "levels", "TradingView levels changed",
+                                 " · ".join(f"{LEVEL_KEYS[k]} {a:,.0f} → {b:,.0f}" for k, a, b in moved)
+                                 + ". Copy a fresh script (Levels tab) to update your chart."):
+        LEVELS_FILE.write_text(json.dumps(cur))
+
+
+def release_alerts(now: dt.datetime, events: list[dict] | None = None):
+    """Heads-up up to 20 minutes before a high-impact US release, with the call it lands in."""
+    events = events if events is not None else data.calendar()
+    for e in events:
+        t = dt.datetime.fromisoformat(e["time"])
+        if e.get("impact") != "High" or not (dt.timedelta(0) < t - now <= dt.timedelta(minutes=20)):
+            continue
+        live = next((c for c in (store.latest(k) for k in ("ny", "asia", "overnight")) if c
+                     and dt.datetime.fromisoformat(c["start"]) - dt.timedelta(hours=1) <= t < dt.datetime.fromisoformat(c["end"])), None)
+        call = (f" {store.LABELS[live['kind']]} call: {live['lean'].upper()}"
+                + (", range widened for it." if (live["payload"].get("range") or {}).get("widened_for") else ".")) if live else ""
+        fx = " · ".join(x for x in (f"forecast {e['forecast']}" if e.get("forecast") else "",
+                                    f"previous {e['previous']}" if e.get("previous") else "") if x)
+        store.add_alert(f"release:{e['title']}:{e['time']}", "release", f"{e['title']} at {t:%H:%M} ET",
+                        (fx + "." if fx else "") + " Moves on data days have been about 45% bigger." + call)
+
+
+def touch_alerts(now: dt.datetime, bars=None):
+    """During the NY session: price reached the call or put wall. Labelled untested; the forward test counts it."""
+    c = store.latest("ny")
+    if not c or c.get("result"):
+        return
+    start, end = dt.datetime.fromisoformat(c["start"]), dt.datetime.fromisoformat(c["end"])
+    lv = c["payload"].get("levels") or {}
+    if not (start <= now < end) or lv.get("error"):
+        return
+    bars = bars if bars is not None else data.session_bars("GC=F", start, now + dt.timedelta(minutes=1))
+    if bars is None or not len(bars):
+        return
+    ref = float(bars["Open"].iloc[0])
+    hi, lo, last = float(bars["High"].max()), float(bars["Low"].min()), float(bars["Close"].iloc[-1])
+    tol = ref * levels_test.TOUCH
+    for key, name in (("call_wall", "call wall"), ("put_wall", "put wall")):
+        w = lv.get(key)
+        if not w:
+            continue
+        hit = hi >= w - tol if w > ref else lo <= w + tol
+        if hit:
+            store.add_alert(f"touch:{c['id']}:{key}", "touch", f"Gold reached the {name} {w:,.0f}",
+                            f"Now {last:,.1f}. This level is untested: the app is checking whether walls hold better than "
+                            f"ordinary prices (Record → Research). Not a signal on its own.")
+
+
+CHECKPOINTS = (  # (key, title, what to decide) — mirrors ROADMAP.md
+    ("live15", "Live record now judged", "Live accuracy is now compared with the backtest (on track / below / above)."),
+    ("live50", "First real look at the live record", "Is live accuracy wildly off the backtest? If clearly below, consider pausing this call type."),
+    ("live100", "Model review point", "The only point where a v2 of this model may be proposed (RESEARCH_METHODOLOGY.md §9)."),
+)
+
+
+def checkpoint_alerts():
+    """One alert when each pre-set review point is reached, so results are looked at on schedule (ROADMAP.md)."""
+    for kind, s in store.live_vs_tested(engine.MODEL_STATS).items():
+        for n, (key, title, what) in zip((15, 50, 100), CHECKPOINTS):
+            if s["n"] >= n:
+                store.add_alert(f"checkpoint:{key}:{kind}", "checkpoint", f"Checkpoint: {title} ({store.LABELS[kind]})",
+                                f"{s['n']} graded calls: live {round(s['hit'] * 100)}% vs backtest "
+                                f"{round((s['tested'] or 0) * 100)}% (in-sample). {what}")
+    r = store.research_status()
+    for key, title, block in (("walls", "Options walls", r.get("walls")), ("news", "News factor", r.get("news")),
+                              ("datadays", "Big data days", r.get("red_folder"))):
+        if block and block.get("collected", 0) >= block.get("needed", 30):
+            store.add_alert(f"checkpoint:{key}", "checkpoint", f"Checkpoint: {title} ready to review",
+                            f"{block['collected']} cases collected. The result is in Record → Research in progress; "
+                            f"see ROADMAP.md for the decision it unlocks.")
+    sun = store.sunday_evening_count()
+    if sun >= 20:
+        store.add_alert("checkpoint:sunday", "checkpoint", "Checkpoint: Sunday evenings",
+                        f"{sun} live Sunday-evening calls graded. Decide whether to keep calling Sunday evenings or go "
+                        f"neutral on them in a v2 (the backtest showed no edge).")
+    rl = store.range_stats().get("all", {})
+    if rl.get("n", 0) >= 50:
+        store.add_alert("checkpoint:range", "checkpoint", "Checkpoint: expected range",
+                        f"Live coverage {round(rl['rate'] * 100)}% over {rl['n']} sessions (target 70%).")
+
+
 def weekly_recap(now: dt.datetime):
     """Sunday from 09:30 ET: one alert summing up the past week's graded calls (Sunday to Saturday)."""
     if now.weekday() != 6 or now.time() < dt.time(9, 30):
@@ -450,11 +554,14 @@ def tick():
         log(f"graded {n} call(s)")
     health_alerts()
     weekly_recap(now)
-    try:
-        range_alerts(now)
-    except Exception as e:                      # a data hiccup must never break the run
-        pipeline_error("range check", e)
-        log(f"range check failed: {e}")
+    for name, fn in (("range check", lambda: range_alerts(now)), ("levels check", lambda: levels_alert(now)),
+                     ("release check", lambda: release_alerts(now)), ("wall check", lambda: touch_alerts(now)),
+                     ("checkpoints", checkpoint_alerts)):
+        try:
+            fn()
+        except Exception as e:                  # a data hiccup must never break the run
+            pipeline_error(name, e)
+            log(f"{name} failed: {e}")
 
 
 def scheduler():
@@ -508,6 +615,26 @@ def news_view() -> dict:
 @app.get("/api/briefs")
 def briefs_api():
     return store.briefs()
+
+
+NOTES_FILE = ROOT / "data" / "notes.json"      # local server only; the phone and web page keep notes on the worker
+
+
+@app.get("/api/notes")
+def notes_get():
+    import json
+    return json.loads(NOTES_FILE.read_text()) if NOTES_FILE.exists() else {}
+
+
+@app.post("/api/notes")
+async def notes_post(request: Request):
+    import json
+    notes = await request.json()
+    if not isinstance(notes, dict):
+        raise HTTPException(400)
+    NOTES_FILE.parent.mkdir(exist_ok=True)
+    NOTES_FILE.write_text(json.dumps(notes))
+    return {"ok": True}
 
 
 @app.get("/api/state")

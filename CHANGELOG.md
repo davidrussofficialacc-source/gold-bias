@@ -1,5 +1,31 @@
 # Changelog
 
+## 2026-11-30 — Roadmap, session replay, journal notes, more alerts
+
+- **`ROADMAP.md`:** the full list of improvements (Now / Next / Later / Won't do), plus pre-set checkpoints. Each checkpoint now sends a "Checkpoint" alert when reached, so reviews happen on schedule:
+  - live record at 15 / 50 / 100 calls per type;
+  - walls, news and big data days at 30 cases;
+  - Sunday evenings at 20 calls;
+  - range coverage at 50 sessions.
+- **Session replay:** grading saves the session's 15-minute path (`payload.path`). Past briefs draw it over the shaded expected range, with the walls marked.
+- **Journal notes:** a notes box on every brief.
+  - Notes are encrypted in the browser with the app password (same format as the data, 600k rounds) and stored on the worker at `/notes` (signed uploads, newer-wins, max 500 KB). The worker only holds ciphertext.
+  - Notes are included in Copy brief.
+  - The local server keeps them in `data/notes.json`.
+- **New alerts:**
+  - *TradingView levels changed:* the walls moved at least 0.3%, at most once a day.
+  - *Data release ahead:* up to 20 minutes before a high-impact US release, with the live call.
+  - *Gold reached a wall:* during NY, labelled untested.
+  - *Checkpoint reached.*
+- **Phone:** five notification channels, so any type can be muted in Android settings:
+  - Calls and briefs;
+  - Results and recaps;
+  - Problems;
+  - Market alerts;
+  - Checkpoints.
+- **Fix found while building:** the notes code referenced `STATE_URL` before its declaration, which would have stopped the page loading. Caught by a check before release.
+- **Tests:** `tests/test_alerts.py` (8), plus Android `eachAlertKindHasItsChannel`. 90 Python tests in total.
+
 ## 2026-11-29 — TradingView script rebuilt; options walls forward test
 
 - **TradingView script (`server.pine_script`):**

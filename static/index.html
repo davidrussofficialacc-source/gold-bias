@@ -192,6 +192,15 @@
   details.bsec .bn { font-size: 11.5px; color: var(--dim); font-variant-numeric: tabular-nums; }
   details.bsec .watch { margin-bottom: 12px; }
   .brief #copybrief { margin-top: 12px; }
+  .bnote { margin-top: 12px; }
+  .bk2 { font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: 1px; color: var(--muted); margin-bottom: 6px; }
+  .bk2 span { text-transform: none; letter-spacing: 0; font-weight: 400; color: var(--dim); margin-left: 6px; }
+  .bnote textarea { width: 100%; box-sizing: border-box; background: var(--panel2); color: var(--text); border: 1px solid var(--line2);
+    border-radius: 10px; padding: 10px; font: inherit; font-size: 14px; resize: vertical; min-height: 70px; }
+  .bnrow { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 6px; }
+  .bnrow .more { width: auto; margin: 0; padding: 8px 14px; }
+  .replay { margin-top: 10px; }
+  .replay svg { width: 100%; height: auto; display: block; margin-top: 4px; background: rgba(255,255,255,.02); border-radius: 10px; }
   .bpick { display: flex; align-items: center; gap: 8px; margin: -4px 0 12px; font-size: 13px; color: var(--muted); }
   .bpick span { flex: 1; text-align: center; font-weight: 600; color: var(--text); }
   .bpick button { background: var(--panel2); border: 1px solid var(--line2); color: var(--text); border-radius: 10px;
@@ -761,9 +770,95 @@ function briefText(c) {
   L.push("", "Why this window:", ...b.why.map(x => "- " + x), "", "Opposing case:", ...b.against.map(x => "- " + x));
   if (b.change.length) L.push("", "What would change it:", ...b.change.map(x => "- " + x));
   if (b.data) L.push("", b.data);
+  const n = NOTES && NOTES[noteKey(c)];
+  if (n) L.push("", `My notes (${fullET(n.at)} ET):`, n.text);
   L.push("", "Bias only, not trading advice. Backtest rates are in-sample.");
   return L.join("\n");
 }
+// ---- Journal notes: one encrypted blob of {"kind:day": {text, at}} on the trigger worker (/notes). Encrypted here with
+// the app password (same format as the published data) and signed like the Run buttons; the worker only holds ciphertext.
+let NOTES = null, notesLoading = false;
+const notesUrl = () => STATE_URL ? STATE_URL.replace(/\/state$/, "/notes") : "";   // a function: STATE_URL is declared further down
+const b64enc = u => { let s = ""; for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode(...u.subarray(i, i + 0x8000)); return btoa(s); };
+async function encryptBlob(obj, pw) {
+  const te = new TextEncoder(), salt = crypto.getRandomValues(new Uint8Array(16)), iv = crypto.getRandomValues(new Uint8Array(12));
+  const base = await crypto.subtle.importKey("raw", te.encode(pw), "PBKDF2", false, ["deriveKey"]);
+  const key = await crypto.subtle.deriveKey({name: "PBKDF2", salt, iterations: 600000, hash: "SHA-256"}, base,
+                                            {name: "AES-GCM", length: 256}, false, ["encrypt"]);
+  const ct = new Uint8Array(await crypto.subtle.encrypt({name: "AES-GCM", iv}, key, te.encode(JSON.stringify(obj))));
+  return JSON.stringify({v: 1, kdf: "pbkdf2-sha256", rounds: 600000, salt: b64enc(salt), iv: b64enc(iv), ct: b64enc(ct)});
+}
+async function loadNotes(force) {
+  if (NOTES && !force) return NOTES;
+  try {
+    if (!STATIC) NOTES = await (await fetch("/api/notes")).json();
+    else if (!notesUrl()) NOTES = {};
+    else {
+      const r = await fetch(notesUrl(), {cache: "no-store"});
+      if (r.status === 404) NOTES = {};
+      else if (!r.ok) throw new Error(r.status);
+      else NOTES = await decryptBlob(await r.text(), localStorage.getItem("gb_pw"));
+    }
+  } catch { NOTES = NOTES || {}; }
+  return NOTES;
+}
+async function saveNote(key, text) {
+  const notes = {...(await loadNotes(true))};                    // re-read first, so another device's notes survive
+  if (text.trim()) notes[key] = {text: text.trim(), at: new Date().toISOString()}; else delete notes[key];
+  if (!STATIC) {
+    const r = await fetch("/api/notes", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(notes)});
+    if (!r.ok) throw new Error(r.status);
+  } else {
+    const pw = localStorage.getItem("gb_pw"), te = new TextEncoder(), blob = await encryptBlob(notes, pw), ts = Date.now();
+    const runKey = toHex(await crypto.subtle.digest("SHA-256", te.encode("gold-bias-run:" + pw)));
+    const k = await crypto.subtle.importKey("raw", te.encode(runKey), {name: "HMAC", hash: "SHA-256"}, false, ["sign"]);
+    const bodyHash = toHex(await crypto.subtle.digest("SHA-256", te.encode(blob)));
+    const sig = toHex(await crypto.subtle.sign("HMAC", k, te.encode(`notes|${ts}|${bodyHash}`)));
+    const r = await fetch(notesUrl(), {method: "POST", headers: {"X-GB-TS": String(ts), "X-GB-SIG": sig}, body: blob});
+    if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || r.status);
+  }
+  NOTES = notes;
+}
+const noteKey = c => `${c.kind}:${c.day}`;
+function noteHTML(c) {
+  if (!NOTES) {
+    if (!notesLoading) { notesLoading = true; loadNotes().then(() => { notesLoading = false; renderDetail(); }); }
+    return `<div class="bnote"><div class="bcut">Loading your notes…</div></div>`;
+  }
+  const n = NOTES[noteKey(c)];
+  return `<div class="bnote"><div class="bk2">Your notes <span>private · encrypted</span></div>
+    <textarea id="note" data-key="${esc(noteKey(c))}" rows="3" placeholder="What did you do with this call, and why?">${esc(n ? n.text : "")}</textarea>
+    <div class="bnrow"><span id="notestat" class="bcut">${n ? "Saved " + fullET(n.at) + " ET" : ""}</span>
+      <button class="more" id="savenote" type="button">Save note</button></div></div>`;
+}
+
+// Session replay: the graded session's 15-minute path against its expected range and the options walls.
+function replayHTML(c) {
+  const p = c.payload, path = p.path;
+  if (!path || !path.c || path.c.length < 2) return "";
+  const r = p.range, ref = path.ref, half = r ? r.half : null;
+  const lv = p.walls || p.levels || {};
+  const walls = [["Call wall", lv.call_wall, "var(--bull)"], ["Put wall", lv.put_wall, "var(--bear)"], ["Gamma flip", lv.gamma_flip, "var(--amber)"]]
+    .filter(w => w[1] && Math.abs(w[1] - ref) < (half || ref * 0.01) * 2.2);
+  const vals = path.c.concat([path.hi, path.lo, ref], half ? [ref + half, ref - half] : [], walls.map(w => w[1]));
+  let lo = Math.min(...vals), hi = Math.max(...vals); const pad = (hi - lo) * .08 || 5; lo -= pad; hi += pad;
+  const W = 340, H = 130, L = 4, R = 76, T = 8, B = 16;
+  const X = i => L + i / (path.c.length - 1) * (W - L - R), Y = v => T + (hi - v) / (hi - lo) * (H - T - B);
+  let svg = "";
+  if (half) svg += `<rect x="${L}" y="${Y(ref + half)}" width="${W - L - R}" height="${Y(ref - half) - Y(ref + half)}" fill="rgba(227,179,65,.10)" stroke="rgba(227,179,65,.35)" rx="4"/>`;
+  svg += `<line x1="${L}" x2="${W - R}" y1="${Y(ref)}" y2="${Y(ref)}" stroke="var(--dim)" stroke-dasharray="3 3"/>`;
+  for (const [n, v, col] of walls) svg += `<line x1="${L}" x2="${W - R}" y1="${Y(v)}" y2="${Y(v)}" stroke="${col}" stroke-width="1" opacity=".75"/>
+    <text x="${W - R + 4}" y="${Y(v) + 3}" fill="${col}" font-size="9.5">${n.split(" ")[0]} ${fmt(v, 0)}</text>`;
+  const col = c.result === "win" ? "var(--bull)" : c.result === "loss" ? "var(--bear)" : "var(--gold)";
+  svg += `<polyline points="${path.c.map((v, i) => `${X(i).toFixed(1)},${Y(v).toFixed(1)}`).join(" ")}" fill="none" stroke="${col}" stroke-width="2" stroke-linejoin="round"/>`;
+  if (half) svg += `<text x="${L + 4}" y="${Y(ref + half) + 11}" fill="var(--muted)" font-size="9.5">range +${fmt(half, 0)}</text>
+    <text x="${L + 4}" y="${Y(ref - half) - 4}" fill="var(--muted)" font-size="9.5">−${fmt(half, 0)}</text>`;
+  svg += `<text x="${L}" y="${H - 3}" fill="var(--dim)" font-size="9.5">${hmET(path.t0)}</text>
+    <text x="${W - R}" y="${H - 3}" fill="var(--dim)" font-size="9.5" text-anchor="end">${hmET(c.end)} ET</text>`;
+  return `<div class="replay"><div class="bcut">How the session played out: gold from ${fmt(ref)} (dashed), expected range shaded</div>
+    <svg viewBox="0 0 ${W} ${H}" class="num" role="img" aria-label="Session price path">${svg}</svg></div>`;
+}
+
 function renderBrief(c) {
   const b = briefOf(c), st = callStatus(c), wp = c.payload.writeup_pending;
   const sec = (n, title, items, open) => `<details class="bsec"${open ? " open" : ""}><summary><span class="bn">0${n}</span>${title}</summary>
@@ -777,8 +872,10 @@ function renderBrief(c) {
     <div class="bconv"><b>${esc(b.conv)}</b><span>${esc(b.note)}</span></div>
     <div class="bcut">Evidence cutoff ${fullET(b.cutoff)} ET${b.flags.length ? ` · <b class="amber">${esc(b.flags.join(" · "))}</b>` : ""}</div>
     ${b.outcome ? `<div class="bout ${c.result}">${esc(b.outcome)}</div>` : ""}
+    ${replayHTML(c)}
     ${sec(1, "Why this window", b.why, false)}${sec(2, "Opposing case", b.against, false)}${b.change.length ? sec(3, "What would change it", b.change, false) : ""}
     ${b.data ? `<div class="bcut" style="margin-top:10px">${esc(b.data)}</div>` : ""}
+    ${noteHTML(c)}
     <button class="more" id="copybrief" type="button">Copy brief</button></div>`;
 }
 
@@ -822,6 +919,8 @@ function pickerHTML(list, i) {
 }
 
 function renderDetail() {
+  // Keep a note being typed when the page refreshes its data in the background.
+  const nt = $("note"), draft = nt && nt.dataset.dirty ? {key: nt.dataset.key, val: nt.value} : null;
   let votes, body = "";
   if (sel === "now") {
     votes = S.live.votes;
@@ -848,6 +947,16 @@ function renderDetail() {
       wp ? "AI write-up on the way…" : shown.payload.writeup.source === "template" ? "quick write-up" : "AI write-up"}</span></h2>${body}
     <h2 style="margin-top:14px">${sel === "now" ? "Factors" : "04 · All factors"} <span class="r">tap for why</span></h2>${rows}`;
   document.querySelectorAll("#detail [data-bp]").forEach(b => b.onclick = () => stepBrief(Number(b.dataset.bp)));
+  const ta = $("note");
+  if (ta) {
+    if (draft && draft.key === ta.dataset.key) { ta.value = draft.val; ta.dataset.dirty = "1"; }
+    ta.oninput = () => { ta.dataset.dirty = "1"; $("notestat").textContent = "Not saved yet"; };
+    $("savenote").onclick = async () => {
+      const btn = $("savenote"); btn.disabled = true; btn.textContent = "Saving…";
+      try { await saveNote(ta.dataset.key, ta.value); delete ta.dataset.dirty; toast("Note saved"); renderDetail(); }
+      catch (e) { btn.disabled = false; btn.textContent = "Save note"; toast("Couldn't save the note: " + e.message); }
+    };
+  }
   const cb = $("copybrief");
   if (cb) cb.onclick = async () => {
     const text = briefText(shownBrief || S.calls[sel]);
@@ -1024,7 +1133,8 @@ function renderResearch() {
 }
 function renderAlerts() {
   const A = S.alerts || [];
-  const icon = {call: "🔔", result: "🏁", problem: "⚠️", drift: "📉", break: "⚡", holiday: "📅"};
+  const icon = {call: "🔔", result: "🏁", problem: "⚠️", drift: "📉", break: "⚡", holiday: "📅",
+                release: "⏰", touch: "📍", levels: "📐", checkpoint: "🎯"};
   $("alerts").innerHTML = A.slice(0, 12).map(a => `<div class="hrow"><div><div class="a">${icon[a.kind] || "•"} ${esc(a.title)}</div>
       <div class="b" style="white-space:pre-line">${esc(a.body)}</div></div><div class="b" style="white-space:nowrap">${tET(a.at)}</div></div>`).join("")
     || `<p class="empty">No alerts yet. New calls, results and any problems show up here and on your phone.</p>`;

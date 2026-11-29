@@ -1,0 +1,66 @@
+# Roadmap
+
+The complete list of improvements for Gold Bias, so the next steps never have to be rediscovered. Everything
+is in one of four places:
+
+- **Checkpoints:** decisions that need live data first. The app alerts you when each is reached.
+- **Next:** ready to build whenever you want.
+- **Later / only if a test passes:** depends on a checkpoint result.
+- **Won't do:** with the reason.
+
+Last reviewed 2026-11-30.
+
+## Checkpoints (the app sends a "Checkpoint reached" alert for each)
+
+These are fixed in advance so results are looked at on schedule, not after a lucky or unlucky streak
+(RESEARCH_METHODOLOGY.md §9).
+
+| Checkpoint | Trigger | Decision it unlocks |
+|---|---|---|
+| Live record judged, per call type | 15 graded directional calls | "On track / below / above test" status starts. Nothing changes in the model. |
+| First real look | 50 graded directional calls of a type | Is live accuracy wildly off the backtest? If clearly below, consider pausing that call type. |
+| Model review | 100 graded directional calls of a type | The only point where a v2 of that model may be proposed (developed on data up to its own cutoff, judged on later data). |
+| Sunday evenings | 20 live Sunday-evening overnight + Asia calls | Keep calling Sunday evenings, or go neutral on them in v2 (the backtest showed no edge). |
+| Options walls | 30 touched walls (forward test, NY) | Do walls hold more often than decoys? If yes, keep and use them; if not, drop them from the app and the TradingView script. |
+| News factor | 30 graded calls with an AI news score | Does the call do better when news agrees? Keep, re-weight or drop the news vote (v2). |
+| Big data days | 30 graded calls | Are calls worse when CPI, jobs or Fed releases land inside? If clearly so, flag or skip those sessions (v2). |
+| Expected range | 50 graded sessions with a range | Is live coverage near 70%? If not, recalibrate k (its method is already walk-forward). |
+| Monthly re-test | 1st of each month (automatic) | Updates the backtest and the "after the freeze" replay; alerts if a model slips. |
+
+## Now (this round)
+
+- Session replay: each graded brief shows its price path against the expected range and walls.
+- Journal notes on each brief, encrypted, stored on the Worker.
+- "Levels changed" reminder when the walls move enough to re-copy the TradingView script.
+- More alerts: data release about to land, price touching an options wall (labelled untested), checkpoints reached.
+- Phone notification channels per alert type, so any type can be muted in Android settings.
+
+## Next (build whenever you want)
+
+| Item | What it gives | Effort |
+|---|---|---|
+| Make the code private too | Moves the page to Cloudflare and makes the GitHub repo private; runs only around call and grading times to stay inside the free 2,000 Actions minutes | Medium |
+| Corrupt-bar checks (AUDIT D3) | Reject duplicate, zero or impossible price bars from Yahoo before they are used | Small |
+| Widget: range and countdown | The home-screen widget also shows the expected range and time to the session's end | Small (APK) |
+| Journal review page | Your notes next to results, filterable ("calls I followed vs skipped") | Small, after notes exist |
+| Android Keystore for the saved password | Small security gain (AUDIT X6) | Small (APK) |
+| Monthly report | One end-of-month summary: live vs backtest, range coverage, research progress | Small |
+
+## Later / only if a checkpoint says so
+
+- **v2 models:** only through the model-change policy, and only at the 100-call review or a specific checkpoint above.
+- **Wall-based alerts or features:** only if the walls checkpoint passes.
+- **News or data-day handling:** only if those checkpoints show a real difference.
+- **A silver (or other market) bias:** a separate research project with the same rules (pre-declared candidates, both-halves check, freeze, live record). Worth it only once gold's live record has reached at least the first real look.
+
+## Won't do
+
+- **Automatic trading or order placement:** out of scope by design.
+- **More factors or machine learning on the same 2 years of data:** with this sample size it would mostly fit noise.
+- **Paid data feeds** (real COMEX options, tick data): the app stays at $0.
+- **TradingView levels that update themselves:** TradingView scripts can't fetch outside data. The reminder plus a fresh paste is the workaround.
+
+## Only you can do
+
+- Copy `D:\gold-bias-backup` (the encrypted signing-key backup) to a USB stick or your own cloud drive.
+- If the app password is short or personal, change it to a long random one or a 4+ word passphrase (SECURITY.md).

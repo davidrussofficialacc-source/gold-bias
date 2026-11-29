@@ -4,9 +4,9 @@
 
 | What | Command | Where it runs |
 |---|---|---|
-| Python unit tests (81) | `python -m unittest discover -s tests -v` | locally and in `.github/workflows/tests.yml` on every push to Python or test files |
+| Python unit tests (90) | `python -m unittest discover -s tests -v` | locally and in `.github/workflows/tests.yml` on every push to Python or test files |
 | Worker auth tests (5) | `cd trigger && node --test` | locally and in `tests.yml` |
-| Android unit tests (10) | `gradle testReleaseUnitTest` in `android/` | CI only (`android.yml`); Gradle isn't installed locally |
+| Android unit tests (11) | `gradle testReleaseUnitTest` in `android/` | CI only (`android.yml`); Gradle isn't installed locally |
 | Android emulator smoke test | `android/smoke.sh` | CI only (`android.yml`, API 34 emulator) |
 | Backtest / re-test | `python backtest.py` | locally; monthly in `retest.yml` (writes `model_stats.json`) |
 

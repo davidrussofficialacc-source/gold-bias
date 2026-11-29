@@ -132,16 +132,40 @@ public final class Checker {
         }
     }
 
+    // One Android channel per kind of alert, so any of them can be muted in the phone's notification settings.
+    // "calls" keeps its old id, so settings made for it before carry over.
+    static final String[][] CHANNELS = {
+            {CHANNEL, "Calls and briefs", "Each new call with its brief", "high"},
+            {"results", "Results and recaps", "Graded results and the weekly recap", "default"},
+            {"warnings", "Problems", "Failed or missing calls, accuracy slipping", "high"},
+            {"market", "Market alerts", "Range breaks, data releases, wall touches, level changes, holidays", "high"},
+            {"checkpoints", "Checkpoints", "When a scheduled review point is reached", "default"},
+    };
+
+    static String channelFor(String kind) {
+        switch (kind == null ? "" : kind) {
+            case "call": return CHANNEL;
+            case "result": return "results";
+            case "problem": case "drift": return "warnings";
+            case "checkpoint": return "checkpoints";
+            case "break": case "touch": case "release": case "levels": case "holiday": return "market";
+            default: return CHANNEL;
+        }
+    }
+
     static void ensureChannel(Context ctx) {
         NotificationManager nm = ctx.getSystemService(NotificationManager.class);
-        if (nm.getNotificationChannel(CHANNEL) != null) return;
-        NotificationChannel ch = new NotificationChannel(CHANNEL, "Gold calls", NotificationManager.IMPORTANCE_HIGH);
-        ch.setDescription("New calls, graded results, and warnings if a call is missing or accuracy slips");
-        nm.createNotificationChannel(ch);
+        for (String[] c : CHANNELS) {
+            if (nm.getNotificationChannel(c[0]) != null) continue;
+            NotificationChannel ch = new NotificationChannel(c[0], c[1],
+                    "high".equals(c[3]) ? NotificationManager.IMPORTANCE_HIGH : NotificationManager.IMPORTANCE_DEFAULT);
+            ch.setDescription(c[2]);
+            nm.createNotificationChannel(ch);
+        }
     }
 
     static void notifyAlert(Context ctx, Alerts.Alert a) {
-        post(ctx, 100000 + a.seq, a.title, a.body);
+        post(ctx, 100000 + a.seq, a.title, a.body, channelFor(a.kind));
     }
 
     /** The server's list of slots with no call because of an exchange holiday, as "|day|part|day|part|". */
@@ -164,14 +188,15 @@ public final class Checker {
         String since = last.length() >= 16 ? " The app's data was last updated " + last.substring(5, 10) + " "
                 + last.substring(11, 16) + " ET." : "";
         post(ctx, 90000 + (int) (System.currentTimeMillis() / 60000 % 9999), "No " + expect + " call yet",
-                "It should have arrived by now. GitHub, the data source or your connection may be down." + since);
+                "It should have arrived by now. GitHub, the data source or your connection may be down." + since,
+                "warnings");
     }
 
-    static void post(Context ctx, int id, String title, String body) {
+    static void post(Context ctx, int id, String title, String body, String channel) {
         ensureChannel(ctx);
         Intent open = new Intent(ctx, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
         PendingIntent pi = PendingIntent.getActivity(ctx, id, open, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
-        Notification n = new Notification.Builder(ctx, CHANNEL)
+        Notification n = new Notification.Builder(ctx, channel)
                 .setSmallIcon(R.drawable.ic_stat)
                 .setColor(0xFFE3B341)
                 .setContentTitle(title)

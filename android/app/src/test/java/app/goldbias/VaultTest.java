@@ -67,6 +67,22 @@ public class VaultTest {
     }
 
     @Test
+    public void eachAlertKindHasItsChannel() {
+        assertEquals("calls", Checker.channelFor("call"));
+        assertEquals("results", Checker.channelFor("result"));
+        assertEquals("warnings", Checker.channelFor("problem"));
+        assertEquals("warnings", Checker.channelFor("drift"));
+        assertEquals("market", Checker.channelFor("touch"));
+        assertEquals("market", Checker.channelFor("release"));
+        assertEquals("market", Checker.channelFor("levels"));
+        assertEquals("market", Checker.channelFor("break"));
+        assertEquals("checkpoints", Checker.channelFor("checkpoint"));
+        assertEquals("calls", Checker.channelFor("something-new"));     // unknown kinds still notify
+        assertEquals("calls", Checker.channelFor(null));
+        for (String[] c : Checker.CHANNELS) assertEquals(4, c.length);
+    }
+
+    @Test
     public void holidaySlotsAreQuiet() throws Exception {
         assertEquals("2026-12-25|ny", Schedule.quietKey("2026-12-25", "New York"));
         assertEquals("2026-12-24|evening", Schedule.quietKey("2026-12-24", "overnight / Asia"));

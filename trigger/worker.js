@@ -56,7 +56,7 @@ const validSignature = (env, message, ts, sig) => checkSig(env.RUN_KEY, message,
 const CORS = {
   "Access-Control-Allow-Origin": ORIGIN,
   "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
-  "Access-Control-Allow-Headers": "Content-Type",
+  "Access-Control-Allow-Headers": "Content-Type, X-GB-TS, X-GB-SIG",
   "Access-Control-Expose-Headers": "X-GB-IV",
 };
 
@@ -81,6 +81,17 @@ export class StateStore extends DurableObject {
   async load() {
     const m = await this.ctx.storage.get(["ts", "iv", "text"]);
     return { ts: m.get("ts"), iv: m.get("iv"), text: m.get("text") };
+  }
+  // Other encrypted blobs (journal notes), same rules as the state: newer timestamp wins.
+  async saveBlob(name, text, ts, iv) {
+    const cur = await this.ctx.storage.get(`${name}:ts`);
+    if (cur && ts <= cur) return false;
+    await this.ctx.storage.put({ [`${name}:ts`]: ts, [`${name}:iv`]: iv, [`${name}:text`]: text });
+    return true;
+  }
+  async loadBlob(name) {
+    const m = await this.ctx.storage.get([`${name}:ts`, `${name}:iv`, `${name}:text`]);
+    return { ts: m.get(`${name}:ts`), iv: m.get(`${name}:iv`), text: m.get(`${name}:text`) };
   }
   // One-time /run signatures and a per-task cooldown. A Durable Object handles one request at a time, so two
   // copies of the same request can't both get through.
@@ -119,6 +130,31 @@ async function handleState(request, env, url) {
   return cors({ ok: saved, ...(saved ? {} : { error: "older than the stored copy" }) }, saved ? 200 : 409);
 }
 
+// ---- journal notes: GET/POST /notes. The phone encrypts them with the app password (same format as the state)
+// and signs uploads with sig = HMAC(RUN_KEY, `notes|${ts}|${sha256(body)}`); this only ever stores ciphertext.
+async function handleNotes(request, env, url) {
+  const store = env.STATE.get(env.STATE.idFromName("main"));
+  if (request.method === "GET") {
+    const s = await store.loadBlob("notes");
+    if (!s.text) return cors({ ok: false, error: "no notes yet" }, 404);
+    if (url.searchParams.get("have") === s.iv) return new Response(null, { status: 204, headers: CORS });
+    return new Response(s.text, { headers: { ...CORS, "Content-Type": "application/json", "Cache-Control": "no-store", "X-GB-IV": s.iv } });
+  }
+  if (request.method !== "POST") return cors({ ok: false, error: "GET or POST" }, 405);
+  const ts = Number(request.headers.get("X-GB-TS"));
+  const text = await request.text();
+  if (text.length > 500_000) return cors({ ok: false, error: "too large" }, 413);
+  const bodyHash = hex(await crypto.subtle.digest("SHA-256", enc.encode(text)));
+  if (!(await validSignature(env, `notes|${ts}|${bodyHash}`, ts, request.headers.get("X-GB-SIG")))) {
+    return cors({ ok: false, error: "not authorised" }, 401);
+  }
+  let iv;
+  try { iv = JSON.parse(text).iv; } catch { return cors({ ok: false, error: "not an encrypted blob" }, 400); }
+  if (typeof iv !== "string") return cors({ ok: false, error: "not an encrypted blob" }, 400);
+  const saved = await store.saveBlob("notes", text, ts, iv);
+  return cors({ ok: saved, ...(saved ? {} : { error: "older than the stored copy" }) }, saved ? 200 : 409);
+}
+
 export default {
   async scheduled(event, env, ctx) {
     const when = new Date(event.scheduledTime);
@@ -143,6 +179,10 @@ export default {
     if (url.pathname === "/state") {
       if (request.method === "OPTIONS") return cors(null, 204);
       return handleState(request, env, url);
+    }
+    if (url.pathname === "/notes") {
+      if (request.method === "OPTIONS") return cors(null, 204);
+      return handleNotes(request, env, url);
     }
     // Anything else only reports that the worker is alive; it never starts a run.
     const { weekday, hour, minute } = etParts(new Date());

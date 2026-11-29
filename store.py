@@ -225,7 +225,8 @@ def week_summary(first: dt.date, last: dt.date) -> dict | None:
             "range_inside": sum(rng), "range_n": len(rng)}
 
 
-BRIEF_KEEP = ("combined", "votes", "range", "events", "inputs", "meta", "session_note", "grade", "gold_at_call")
+BRIEF_KEEP = ("combined", "votes", "range", "events", "inputs", "meta", "session_note", "grade", "gold_at_call",
+              "path", "level_test")
 
 
 def briefs(limit: int = 120) -> list[dict]:
@@ -244,8 +245,18 @@ def briefs(limit: int = 120) -> list[dict]:
         w = p.get("writeup") or {}
         r["payload"] = {k: p[k] for k in BRIEF_KEEP if k in p}
         r["payload"]["writeup"] = {k: w.get(k) for k in ("headline", "summary", "watch", "source")}
+        lv = p.get("levels") or {}
+        r["payload"]["walls"] = {k: lv.get(k) for k in ("call_wall", "put_wall", "gamma_flip") if lv.get(k)}
         out.append(r)
     return out
+
+
+def sunday_evening_count() -> int:
+    """Graded directional overnight/Asia calls whose session started on a Sunday evening (ROADMAP checkpoint)."""
+    with _conn() as c:
+        rows = c.execute("""SELECT day FROM calls WHERE kind IN ('overnight','asia') AND lean != 'neutral'
+                            AND result IN ('win','loss','flat')""").fetchall()
+    return sum(dt.date.fromisoformat(r["day"]).weekday() == 6 for r in rows)
 
 
 def range_stats() -> dict:
@@ -353,10 +364,15 @@ def grade_pending() -> int:
                       "ref_price": ref[0], "ref_time": ref[1].isoformat(), "end_price": fin[0],
                       "end_time": fin[1].isoformat(), "move": move, "result": result,
                       "delayed": (p.get("meta") or {}).get("delayed", created > start and r["kind"] != "sunday")}
+        bars = session_bars("GC=F", ref[1], end) if r["kind"] != "sunday" else None
+        if bars is not None and len(bars):
+            # Session replay for the brief: the 15-minute closes from the reference price to the end.
+            p["path"] = {"t0": ref[1].isoformat(), "step_min": 15, "ref": round(ref[0], 1),
+                         "c": [round(float(x), 1) for x in bars["Close"]],
+                         "hi": round(float(bars["High"].max()), 1), "lo": round(float(bars["Low"].min()), 1)}
         if r["kind"] == "ny" and p.get("levels") and not p["levels"].get("error"):
             # Forward test of the options walls (levels_test.py): did they hold better than nearby decoys?
-            lt = levels_test.evaluate(session_bars("GC=F", ref[1], end), ref[0], p["levels"],
-                                      (p.get("range") or {}).get("half"))
+            lt = levels_test.evaluate(bars, ref[0], p["levels"], (p.get("range") or {}).get("half"))
             if lt:
                 p["level_test"] = lt
         update_payload(r["id"], p)
