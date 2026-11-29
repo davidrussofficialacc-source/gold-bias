@@ -1,7 +1,7 @@
 name: android-app
 
-# Builds the Android app (android/), signs it with the key in the ANDROID_KEYSTORE_* secrets, and
-# publishes it as the "android" release: .../releases/download/android/gold-bias.apk
+# Builds the Android app (android/), signs it with the key in the ANDROID_KEYSTORE_* secrets,
+# tests it on an emulator, and keeps the APK as a 1-day private build artifact (no public release).
 on:
   push:
     branches: [main]
@@ -9,7 +9,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: android
@@ -43,19 +43,13 @@ jobs:
           cp app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/gold-bias.apk"
           rm -f "$RUNNER_TEMP/release.p12"
 
+      # Not published anywhere public: the APK is a short-lived build artifact (download needs the
+      # owner's GitHub sign-in), fetched to the owner's PC and copied to the phone from there.
       - uses: actions/upload-artifact@v4
         with:
           name: apk
           path: ${{ runner.temp }}/gold-bias.apk
-
-      - name: Publish the APK
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          gh release view android >/dev/null 2>&1 || gh release create android \
-            --title "Gold Bias Android app" \
-            --notes "Open this page on your Android phone and tap gold-bias.apk to install or update the app."
-          gh release upload android "$RUNNER_TEMP/gold-bias.apk" --clobber
+          retention-days: 1
 
   smoke-test:
     needs: build
@@ -85,3 +79,4 @@ jobs:
         with:
           name: smoke
           path: smoke/
+          retention-days: 1
