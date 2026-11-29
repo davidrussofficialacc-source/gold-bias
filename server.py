@@ -155,7 +155,9 @@ def make_call(kind: str, day: dt.date, replace: bool = False) -> dict:
         now = now_et()
         start, end = window_for(kind, day)
         snap, levels = data.snapshot(), data.gold_levels()
-        news = ai.score_news(data.headlines(), upcoming_events(), force=True)
+        # Fast mode (cloud runs): use the last AI news read instead of waiting on Gemini, which can take
+        # minutes when it's busy. The AI write-up is filled in by finish_writeups() right after publishing.
+        news = ai.score_news(data.headlines(), upcoming_events(), force=AI_INLINE, max_age=12 * 3600)
         nv = engine.news_vote(news["news_score"], news.get("themes", ""))
         if kind == "sunday":
             fri = store.get("ny", day - dt.timedelta(days=2))
@@ -187,7 +189,7 @@ def make_call(kind: str, day: dt.date, replace: bool = False) -> dict:
             combined["gap_points"] = round(gap, 1)
             extra += (f"\nTypical gap size for a weekend like this (median in testing): about {gap:.0f} points. "
                       f"The direction comes from the gold tokens' weekend move.")
-        writeup = ai.write_call(kind, combined, votes, levels, news, evs, extra)
+        writeup = ai.write_call(kind, combined, votes, levels, news, evs, extra, use_ai=AI_INLINE)
         # Recorded with every call so the untestable inputs can be tested once enough calls are graded.
         research = {"news_score": news.get("news_score"), "news_source": news.get("source"),
                     "news_provider": news.get("provider"),
@@ -197,11 +199,39 @@ def make_call(kind: str, day: dt.date, replace: bool = False) -> dict:
         payload = {"combined": combined, "votes": votes, "writeup": writeup, "levels": levels,
                    "events": evs, "news_themes": news.get("themes"), "news_source": news.get("source"),
                    "gold_at_call": snap.get("gold", {}).get("last"), "research": research}
+        if writeup["source"] == "template" and not AI_INLINE:
+            payload.update(writeup_pending=True, writeup_extra=extra)
         store.save(kind, day, start, end, combined, payload, replace=replace)
         log(f"{kind} call for {day}: {combined['lean']} ({combined['score']:+.2f}), write-up by {writeup['source']}")
         saved = store.get(kind, day)
         call_alert(saved)
         return saved
+
+
+AI_INLINE = True        # local server: AI inline. cloud_run sets False so calls publish without waiting.
+
+
+def finish_writeups(refresh_news: bool = False) -> int:
+    """Second pass of a cloud run: fresh AI news read, then the AI write-up for each call published with
+    a template. The call itself (lean, score, votes) never changes here, only its text."""
+    pending = store.pending_writeups()
+    if not pending and not refresh_news:
+        return 0
+    news = ai.score_news(data.headlines(), upcoming_events(), force=True)
+    data._cache.pop("live", None)
+    done = 0
+    for c in pending:
+        p = c["payload"]
+        w = ai.write_call(c["kind"], p["combined"], p["votes"], p.get("levels") or {}, news, p.get("events") or [],
+                          p.get("writeup_extra", ""))
+        if w["source"] == "template":
+            continue                       # AI still unavailable: keep the template, try again next run
+        p["writeup"] = w
+        p.pop("writeup_pending", None)
+        store.update_payload(c["id"], p)
+        done += 1
+    log(f"AI pass: news by {news.get('provider') or news.get('source')}, {done} of {len(pending)} write-up(s) done")
+    return done or (1 if refresh_news else 0)
 
 
 def call_alert(c: dict):

@@ -86,7 +86,7 @@ def _ask_json(system: str, prompt: str, schema: dict, effort: str = "medium") ->
     """One structured-JSON request to whichever provider is set up. None on any failure."""
     p = provider()
     if p == "gemini":
-        return _gemini_json(system, prompt, schema)
+        return _gemini_json(system, prompt, schema, think=effort)
     if p == "claude":
         return _claude_json(system, prompt, schema, effort)
     return None
@@ -109,9 +109,11 @@ def _parse_json_text(text: str) -> dict | None:
         return None
 
 
-def _gemini_json(system: str, prompt: str, schema: dict) -> dict | None:
+def _gemini_json(system: str, prompt: str, schema: dict, think: str | None = None) -> dict | None:
     """Gemini generateContent with JSON output. Tries the configured model, then free fallbacks.
-    If the server rejects the schema field, retries with the schema written into the prompt."""
+    `think` sets the model's thinking level ("low" answers in seconds instead of minutes on these
+    structured tasks); a model that rejects the setting is retried without it. If the server rejects
+    the schema field, retries with the schema written into the prompt."""
     global _last_error, _gemini_used
     env = _env()
     headers = {"x-goog-api-key": env.get("GEMINI_API_KEY", ""), "Content-Type": "application/json"}
@@ -120,8 +122,11 @@ def _gemini_json(system: str, prompt: str, schema: dict) -> dict | None:
         if m not in models:
             models.append(m)
     for model in models:
-        for mode in ("schema", "prompt"):
+        attempts = [(m, t) for m in ("schema", "prompt") for t in ((think, None) if think else (None,))]
+        for mode, level in attempts:
             gen = {"responseMimeType": "application/json", "temperature": 0.3}
+            if level:
+                gen["thinkingConfig"] = {"thinkingLevel": level}
             text = prompt
             if mode == "schema":
                 gen["responseJsonSchema"] = schema
@@ -140,8 +145,8 @@ def _gemini_json(system: str, prompt: str, schema: dict) -> dict | None:
             if r.status_code in (401, 403) or "API_KEY_INVALID" in r.text:
                 _last_error = "Gemini key rejected - check GEMINI_API_KEY in .env"
                 return None
-            if r.status_code == 400 and mode == "schema":
-                continue                                  # schema field not accepted: put it in the prompt
+            if r.status_code == 400 and (level or mode == "schema"):
+                continue          # thinking level or schema field not accepted: try the next, simpler request
             if r.status_code != 200:
                 try:
                     msg = r.json().get("error", {}).get("message", r.text)
@@ -311,7 +316,7 @@ def score_news(items: list[dict], events: list[dict], force: bool = False, allow
         "30 words). If an actual is already out, judge the surprise instead.\n"
         "4. themes: the dominant story in one or two sentences."
     )
-    out = _ask_json(SYSTEM_ANALYST, prompt, NEWS_SCHEMA)
+    out = _ask_json(SYSTEM_ANALYST, prompt, NEWS_SCHEMA, effort="low")
     if out is None:
         return _keyword_score(items)
     out["news_score"] = max(-1.0, min(1.0, float(out["news_score"])))
@@ -346,7 +351,9 @@ KIND_LABEL = {
 
 
 def write_call(kind: str, combined: dict, votes: list[dict], levels: dict, news: dict, events: list[dict],
-               extra: str = "") -> dict:
+               extra: str = "", use_ai: bool = True) -> dict:
+    """The AI write-up, or (use_ai=False, or the AI is unavailable) a quick template from the top votes.
+    Cloud runs publish the template first so a call shows up at once; the AI text replaces it a minute later."""
     vote_lines = "\n".join(f"- {v['name']}: vote {v['value']:+.2f} (weight {v['weight']}) - {v['reason']}" for v in votes)
     lvl = "unavailable" if not levels or levels.get("error") else (
         f"call wall {levels['call_wall']}, put wall {levels['put_wall']}, gamma flip {levels['gamma_flip']}, "
@@ -355,20 +362,22 @@ def write_call(kind: str, combined: dict, votes: list[dict], levels: dict, news:
     ev = "; ".join(f"{e['time'][5:16].replace('T', ' ')} {e['title']}" for e in events[:6]) or "none"
     prompt = (
         f"Write up the gold call for {KIND_LABEL[kind]}.\n\n"
-        f"The model's call is {combined['lean'].upper()} (score {combined['score']:+.2f}, confidence "
-        f"{combined['confidence']:.0%}). Explain this call; do not change it. If the votes are split, say so plainly.\n\n"
+        f"The model's call is {combined['lean'].upper()} (score {combined['score']:+.2f}; calls like this were right "
+        f"{combined['confidence']:.0%} of the time in testing). Explain this call; do not change it. If the votes "
+        f"are split, say so plainly.\n\n"
         f"Votes:\n{vote_lines}\n\nOptions levels: {lvl}\n\nNews themes: {news.get('themes', '')}\n\n"
         f"US data in the window: {ev}\n{extra}\n\n"
         "Mention one or two levels worth watching when they are available. No financial advice wording, "
         "no entries, stops or sizing."
     )
-    out = _ask_json(SYSTEM_ANALYST, prompt, WRITEUP_SCHEMA, effort="medium")
+    out = _ask_json(SYSTEM_ANALYST, prompt, WRITEUP_SCHEMA, effort="low") if use_ai else None
     if out:
         out["source"] = f"{label()} ({model_name()})"
         return out
     top = sorted(votes, key=lambda v: abs(v["value"] * v["weight"]), reverse=True)[:3]
+    grade = f"{combined['grade']} call" if combined.get("grade") else f"score {combined['score']:+.2f}"
     return {
-        "headline": f"{combined['lean'].capitalize()} lean, {combined['confidence']:.0%} confidence",
+        "headline": f"{combined['lean'].capitalize()} lean · {grade}",
         "summary": " ".join(v["reason"] for v in top),
         "watch": [f"{e['title']} at {e['time'][11:16]} ET" for e in events[:3]],
         "source": "template",

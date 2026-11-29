@@ -27,6 +27,9 @@ def main():
     ap.add_argument("--out", default="publish", help="folder to write the new site into")
     ap.add_argument("--repo", default="", help="owner/name, for the Run-on-GitHub fallback")
     ap.add_argument("--run-url", default="", help="Cloudflare trigger /run URL for the in-app Run buttons")
+    ap.add_argument("--phase", default="all", choices=["all", "fast", "ai"],
+                    help="fast: make calls and publish without waiting on the AI; ai: then add the AI news read "
+                         "and write-ups and publish again (nothing is published if there's nothing to add)")
     a = ap.parse_args()
 
     import ai
@@ -55,15 +58,24 @@ def main():
     store.init()
 
     # 2. work
-    if a.task == "auto":
-        server.tick()
-    elif a.task == "news":
-        r = ai.score_news(data.headlines(), server.upcoming_events(), force=True)
-        server.log(f"news refreshed by {r.get('provider') or r.get('source')}")
-        data._cache.pop("live", None)
-    else:
-        server.make_call(a.task, server.target_day(a.task), replace=True)
-        store.grade_pending()
+    server.AI_INLINE = a.phase == "all"
+    if a.phase in ("all", "fast"):
+        if a.task == "auto":
+            server.tick()
+        elif a.task == "news":
+            if a.phase == "fast":
+                print("news refresh happens in the AI phase")
+                return
+            r = ai.score_news(data.headlines(), server.upcoming_events(), force=True)
+            server.log(f"news refreshed by {r.get('provider') or r.get('source')}")
+            data._cache.pop("live", None)
+        else:
+            server.make_call(a.task, server.target_day(a.task), replace=True)
+            store.grade_pending()
+    if a.phase == "ai":
+        if not server.finish_writeups(refresh_news=a.task == "news"):
+            print("nothing for the AI phase to add")
+            return
     st = server.state()
     try:
         st["pine"] = server.pine()

@@ -46,18 +46,29 @@ jobs:
           APP_PASSWORD: ${{ secrets.APP_PASSWORD }}
         run: printf 'GEMINI_API_KEY=%s\nAPP_PASSWORD=%s\n' "$GEMINI_API_KEY" "$APP_PASSWORD" > .env
 
-      - name: Make calls, grade, publish
+      # Two passes so a call shows up in about a minute: first the call itself (no waiting on the AI,
+      # which can take minutes when Gemini is busy), then the AI news read and write-up replace the
+      # quick template text. The call never changes in the second pass.
+      - name: Make calls, grade, publish (fast)
         run: >-
-          python cloud_run.py --task "${{ inputs.task || 'auto' }}" --prev site --out publish
+          python cloud_run.py --phase fast --task "${{ inputs.task || 'auto' }}" --prev site --out publish
           --repo "${{ github.repository }}"
           --run-url "https://gold-bias-trigger.davidrussofficialacc.workers.dev/run"
 
-      - name: Push the site (one commit, replaced each run)
-        run: |
-          cd publish
-          git init -q -b pages
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add -A
-          git commit -q -m "update $(date -u +%Y-%m-%dT%H:%MZ)"
-          git push -q -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" pages
+      - name: Push the site
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: bash .github/push-pages.sh publish
+
+      - name: AI news read and write-ups, publish again
+        continue-on-error: true
+        run: >-
+          python cloud_run.py --phase ai --task "${{ inputs.task || 'auto' }}" --prev publish --out publish-ai
+          --repo "${{ github.repository }}"
+          --run-url "https://gold-bias-trigger.davidrussofficialacc.workers.dev/run"
+
+      - name: Push the site again
+        continue-on-error: true
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: bash .github/push-pages.sh publish-ai

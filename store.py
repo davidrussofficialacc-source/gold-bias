@@ -76,6 +76,19 @@ def _row(r) -> dict:
     return d
 
 
+def pending_writeups() -> list[dict]:
+    """Calls published with a quick template write-up, waiting for the AI text."""
+    with _conn() as c:
+        rows = c.execute("""SELECT * FROM calls WHERE payload LIKE '%"writeup_pending": true%'
+                            ORDER BY start DESC LIMIT 10""").fetchall()
+    return [_row(r) for r in rows]
+
+
+def update_payload(cid: int, payload: dict):
+    with _lock, _conn() as c:
+        c.execute("UPDATE calls SET payload=? WHERE id=?", (json.dumps(payload), cid))
+
+
 def get(kind: str, day: dt.date) -> dict | None:
     with _conn() as c:
         r = c.execute("SELECT * FROM calls WHERE kind=? AND day=?", (kind, day.isoformat())).fetchone()
