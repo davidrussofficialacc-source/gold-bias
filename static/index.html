@@ -361,18 +361,19 @@
 
     <section class="view" data-view="record">
       <div class="card">
-        <h2>Track record</h2>
+        <h2>Track record <span class="r">live, directional calls</span></h2>
         <div class="rings num" id="stats"></div>
+        <div class="sub2 muted" id="statsnote" style="font-size:12px;text-align:center;margin-top:6px"></div>
         <div class="streak" id="streak"></div>
         <div class="streak-l" id="streakl"></div>
         <div id="hist" class="num"></div>
       </div>
       <div class="card">
-        <h2>Live vs tested <span class="r">is it holding up?</span></h2>
+        <h2>Live vs backtest <span class="r">is it holding up?</span></h2>
         <div class="acc num" id="lvt"></div>
       </div>
       <div class="card">
-        <h2>Tested accuracy <span class="r" id="accsrc"></span></h2>
+        <h2>Backtest (in-sample) <span class="r" id="accsrc"></span></h2>
         <div class="acc num" id="acc"></div>
       </div>
       <div class="card">
@@ -628,8 +629,10 @@ function testedHTML(comb) {
   if (!("grade" in comb) || comb.lean === "neutral") return "";
   const t = comb.tested;
   if (!t) return `<div class="tested untested">Not backtested · no price history for this call type</div>`;
-  const p = Math.round(t.hit * 100), cls = p >= 65 ? "good" : p >= 57 ? "ok" : "meh";
-  return `<div class="tested ${cls}"><b>${p}%</b> right in testing · ${comb.grade} ${SHORT[t.model] ? SHORT[t.model].toLowerCase() : ""} calls (${t.n})</div>`;
+  // A historical hit rate from the same data the model was chosen on, not a probability for this call.
+  const p = Math.round(t.hit * 100);
+  return `<div class="tested ok" title="How often ${comb.grade} calls like this were right in the backtest. The model was chosen on that same data, so this is likely optimistic. It is not a probability for this call.">
+    <b>${p}%</b> in backtest (in-sample) · ${comb.grade} ${SHORT[t.model] ? SHORT[t.model].toLowerCase() : ""} calls (${t.n})</div>`;
 }
 function swing(angle) {
   requestAnimationFrame(() => requestAnimationFrame(() => { const n = $("needle"); if (n) n.style.transform = `rotate(${angle}deg)`; lastAngle = angle; }));
@@ -760,7 +763,9 @@ function renderNews() {
 // ---- Record
 function ring(s, name) {
   const r = 28, C = 2 * Math.PI * r, v = s.hit_rate, off = v == null ? C : C * (1 - v);
-  const col = v == null ? "var(--dim)" : v >= .55 ? "var(--bull)" : v >= .45 ? "var(--gold)" : "var(--bear)";
+  // No green/red until there are enough calls for the colour to mean something.
+  const n = (s.win || 0) + (s.loss || 0);
+  const col = v == null ? "var(--dim)" : n < 30 ? "var(--neu)" : v >= .55 ? "var(--bull)" : v >= .45 ? "var(--gold)" : "var(--bear)";
   return `<div class="ring"><svg viewBox="0 0 72 72"><circle cx="36" cy="36" r="${r}" fill="none" stroke="rgba(255,255,255,.07)" stroke-width="6"/>
       <circle class="arc" cx="36" cy="36" r="${r}" fill="none" stroke="${col}" stroke-width="6" stroke-linecap="round"
         stroke-dasharray="${C}" stroke-dashoffset="${C}" data-off="${off}" transform="rotate(-90 36 36)"/>
@@ -770,6 +775,12 @@ function ring(s, name) {
 function renderHistory() {
   const st = S.stats, lab = {all: "All", ny: "New York", overnight: "Overnight", asia: "Asia", sunday: "Sunday"};
   $("stats").innerHTML = Object.entries(lab).filter(([k]) => st[k]).map(([k, n]) => ring(st[k], n)).join("");
+  const A = st.all || {}, nt = A.neutral, pc = x => Math.round(x * 100) + "%";
+  $("statsnote").innerHTML = [
+    A.wilson ? `All directional: ${A.win} of ${A.win + A.loss} right, likely range ${pc(A.wilson[0])}–${pc(A.wilson[1])}` : "",
+    A.calls ? `${A.flat} of ${A.calls} ended flat (moved under 0.1%, not counted)` : "",
+    nt && nt.n ? `Neutral calls, scored separately (${esc(nt.rule)}): ${nt.win} of ${nt.n}` : "",
+    (A.win + A.loss) < 30 ? "Under 30 calls: mostly noise so far." : ""].filter(Boolean).join(" · ");
   requestAnimationFrame(() => requestAnimationFrame(() => document.querySelectorAll(".ring .arc").forEach(a => a.style.strokeDashoffset = a.dataset.off)));
   const graded = S.history.filter(h => h.result).slice(0, 30).reverse();
   $("streak").innerHTML = graded.map(h => `<i class="${h.result.replace(" ", "")}" title="${esc(SHORT[h.kind])} ${esc(h.day)}: ${esc(h.result)}"></i>`).join("")
@@ -797,7 +808,7 @@ function renderLiveVsTested() {
       <div class="sub2">${s.n} of ${s.needed} graded calls before it's judged</div>` : "";
     return `<div class="accrow"><div class="t">${SHORT[k]} <span class="lvs ${cls}">${st}</span></div>
       <div class="big">${p(s.hit)}</div>${prog}
-      <div class="sub2">Live ${p(s.hit)}${s.n ? ` ±${p(s.ci95)}` : ""} over ${s.n} calls · tested ${p(s.tested)}${s.last20.n ? ` · last ${s.last20.n}: ${p(s.last20.hit)}` : ""}</div>
+      <div class="sub2">Live ${p(s.hit)}${s.wilson ? ` (likely ${p(s.wilson[0])}–${p(s.wilson[1])})` : ""} over ${s.n} directional calls · backtest ${p(s.tested)} (in-sample)${s.last20.n ? ` · last ${s.last20.n}: ${p(s.last20.hit)}` : ""}</div>
       ${s.strong.n || s.weak.n ? `<div class="sub2">Strong ${p(s.strong.hit)} (${s.strong.n}) · weak ${p(s.weak.hit)} (${s.weak.n})</div>` : ""}</div>`;
   }).join("") + rangeLiveHTML() + `<div class="sub2 muted" style="font-size:12px">"Below test" means live accuracy is clearly worse than the backtest
     (even allowing for luck). You'll get an alert if that happens, and the models are re-tested automatically every month.</div>`;
@@ -840,17 +851,25 @@ function renderAccuracy() {
   const my = d => new Date(d + "T12:00:00Z").toLocaleDateString("en-US", {timeZone: "UTC", month: "short", year: "numeric"});
   $("accsrc").textContent = `${my(S.model.tested_from)} → ${my(S.model.tested_to)}`;
   const p = x => x == null ? "—" : Math.round(x * 100) + "%";
-  $("acc").innerHTML = ["overnight", "asia", "ny", "sunday"].filter(k => M[k]).map(k => {
-    const m = M[k], ab = m.always_bullish, gs = m.gap_size, pl = m.proxy_long;
+  const sel_ = S.model.selection;
+  $("acc").innerHTML = (sel_ ? `<div class="sub2" style="font-size:12.5px;color:var(--amber);margin-bottom:8px">In-sample: about 40 candidate
+      models were tried on this same data before these were picked, so these rates are likely optimistic. Model ${esc(sel_.model_version)}
+      was frozen on ${esc(sel_.frozen_on)}; only sessions after that date and the live record are a clean test.</div>` : "")
+    + ["overnight", "asia", "ny", "sunday"].filter(k => M[k]).map(k => {
+    const m = M[k], ab = m.always_bullish, gs = m.gap_size, pl = m.proxy_long, h = m.honest || {}, pf = m.post_freeze, wi = m.all.wilson;
     return `<div class="accrow"><div class="t">${SHORT[k]} calls</div><div class="big">${p(m.all.hit)}</div>
-      <div class="accbar"><i style="width:${m.all.hit * 100}%"></i><u style="left:${ab * 100}%" title="always bullish"></u></div>
-      <div class="sub2">Strong calls <b>${p(m.strong.hit)}</b> (${m.strong.n}) · weak ${p(m.weak.hit)} (${m.weak.n}) · "always bullish" would get ${p(ab)} (white mark)</div>
-      <div class="sub2">Each half of the test period on its own: ${p(m.halves[0].hit)} and ${p(m.halves[1].hit)}</div>
+      <div class="accbar"><i style="width:${m.all.hit * 100}%"></i>${ab != null ? `<u style="left:${ab * 100}%" title="always bullish, same sessions"></u>` : ""}</div>
+      <div class="sub2">${m.all.n} directional calls${wi ? `, likely range ${p(wi[0])}–${p(wi[1])}` : ""}${h.block_ci95 ? ` (${p(h.block_ci95[0])}–${p(h.block_ci95[1])} allowing for streaks)` : ""}</div>
+      <div class="sub2">On the same sessions: always bullish ${p(h.always_bullish_same)} (white mark), always bearish ${p(h.always_bearish_same)},
+        last session's direction ${p(h.previous_session_same)}</div>
+      <div class="sub2">Strong ${p(m.strong.hit)} (${m.strong.n}) · weak ${p(m.weak.hit)} (${m.weak.n}) · each half: ${p(m.halves[0].hit)} and ${p(m.halves[1].hit)}</div>
+      ${h.coverage != null ? `<div class="sub2">Makes a call on ${p(h.coverage)} of sessions (neutral otherwise) · ${p(h.flat_share_of_calls)} of calls ended flat and aren't counted</div>` : ""}
+      ${pf ? `<div class="sub2">After the freeze (from ${esc(pf.from)}): ${pf.n ? `<b>${p(pf.hit)}</b> over ${pf.n} sessions vs ${p(pf.always_bullish_same)} always bullish` : "no sessions yet; fills in at each monthly re-test"}</div>` : ""}
       ${pl ? `<div class="sub2">Over ${pl.weekends} weekends since ${pl.from.slice(0, 4)} (approximate): ${p(pl.all.hit)}, vs ${p(pl.always_bullish)} for "always bullish"</div>` : ""}
       ${gs ? `<div class="sub2">Typical gap: ${gs.quiet_friday_pct.toFixed(2)}% after a quiet Friday, ${gs.big_friday_pct.toFixed(2)}% after a big one (Friday move ${gs.big_friday_threshold_pct}% or more)</div>` : ""}
       ${m.note ? `<div class="sub2" style="color:var(--gold)">${esc(m.note)}</div>` : ""}</div>`;
   }).join("") + `<div class="sub2 muted" style="font-size:12px">The news factor can't be tested: there's no free headline history.
-    These are test results on past data, not a promise. The live record above shows how it really does.</div>`;
+    A hit rate here is how often past calls were right, not a probability for the next one.</div>`;
 }
 
 // ---- countdowns tick without re-rendering

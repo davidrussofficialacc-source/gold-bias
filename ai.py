@@ -355,7 +355,7 @@ WRITEUP_SCHEMA = {
 }
 
 KIND_LABEL = {
-    "ny": "the New York session (08:20-17:00 ET)",
+    "ny": "the New York session (08:00-17:00 ET)",
     "overnight": "the overnight Asia and London sessions (18:00-08:00 ET)",
     "asia": "the Asia session only (18:00-02:00 ET)",
     "sunday": "the Sunday-evening reopen gap (versus Friday's close)",
@@ -374,9 +374,11 @@ def write_call(kind: str, combined: dict, votes: list[dict], levels: dict, news:
     ev = "; ".join(f"{e['time'][5:16].replace('T', ' ')} {e['title']}" for e in events[:6]) or "none"
     prompt = (
         f"Write up the gold call for {KIND_LABEL[kind]}.\n\n"
-        f"The model's call is {combined['lean'].upper()} (score {combined['score']:+.2f}; calls like this were right "
-        f"{combined['confidence']:.0%} of the time in testing). Explain this call; do not change it. If the votes "
-        f"are split, say so plainly.\n\n"
+        f"The model's call is {combined['lean'].upper()} (score {combined['score']:+.2f}; in an in-sample backtest, "
+        f"calls like this were right {combined['confidence']:.0%} of the time). Explain this call; do not change it. "
+        f"If the votes are split, say so plainly. That percentage is a historical hit rate on the same data the "
+        f"model was chosen on, likely optimistic: never call it a probability, a confidence or odds for this call, "
+        f"and don't imply certainty.\n\n"
         f"Votes:\n{vote_lines}\n\nOptions levels: {lvl}\n\nNews themes: {news.get('themes', '')}\n\n"
         f"US data in the window: {ev}\n{extra}\n\n"
         "Mention one or two levels worth watching when they are available. No financial advice wording, "

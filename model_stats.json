@@ -2,6 +2,13 @@
  "tested_from": "2024-07-09",
  "tested_to": "2026-11-25",
  "method": "Fixed weights scored on each half of ~2 years of hourly gold separately; the model was chosen because it beat 'always bullish' in both halves. News is not included (no history).",
+ "selection": {
+  "in_sample": true,
+  "model_version": "v1",
+  "frozen_on": "2026-11-29",
+  "candidates_tested": "about 40 models and single-factor screens across NY, overnight, Asia, Sunday and London (research/CANDIDATES.md)",
+  "note": "These rates come from the same data the models were chosen on, so they are likely optimistic. Only sessions after the freeze (post_freeze) and the live record are out-of-sample."
+ },
  "strong_threshold": 0.5,
  "models": {
   "ny": {
@@ -9,39 +16,83 @@
     "overnight": 1.0,
     "trend": 1.0
    },
-   "sessions": 593,
-   "always_bullish": 0.5281,
+   "sessions": 598,
+   "in_sample": true,
+   "always_bullish": 0.5277,
+   "always_bullish_all_sessions": 0.5225,
    "all": {
-    "hit": 0.5779,
-    "n": 417,
-    "ci95": 0.048
+    "hit": 0.5783,
+    "n": 415,
+    "ci95": 0.0481,
+    "wilson": [
+     0.5303,
+     0.6249
+    ]
    },
    "strong": {
-    "hit": 0.5836,
+    "hit": 0.5911,
     "n": 269,
-    "ci95": 0.0598
+    "ci95": 0.0598,
+    "wilson": [
+     0.5314,
+     0.6481
+    ]
    },
    "weak": {
-    "hit": 0.5676,
-    "n": 148,
-    "ci95": 0.0806
+    "hit": 0.5548,
+    "n": 146,
+    "ci95": 0.0811,
+    "wilson": [
+     0.4738,
+     0.633
+    ]
    },
    "halves": [
     {
-     "hit": 0.5625,
-     "n": 208,
-     "ci95": 0.068
+     "hit": 0.5646,
+     "n": 209,
+     "ci95": 0.0678,
+     "wilson": [
+      0.4968,
+      0.63
+     ]
     },
     {
-     "hit": 0.5933,
-     "n": 209,
-     "ci95": 0.0678
+     "hit": 0.5922,
+     "n": 206,
+     "ci95": 0.0683,
+     "wilson": [
+      0.524,
+      0.6571
+     ]
     }
    ],
    "halves_always_bullish": [
-    0.5704,
-    0.4848
-   ]
+    0.5646,
+    0.4903
+   ],
+   "honest": {
+    "sessions": 598,
+    "directional_calls": 469,
+    "coverage": 0.7843,
+    "flat_share_of_calls": 0.1151,
+    "bullish_share_of_calls": 0.7084,
+    "always_bullish_same": 0.5277,
+    "always_bearish_same": 0.4723,
+    "previous_session_same": 0.4976,
+    "block_ci95": [
+     0.5373,
+     0.6169
+    ]
+   },
+   "post_freeze": {
+    "hit": null,
+    "n": 0,
+    "ci95": null,
+    "wilson": null,
+    "always_bullish_same": null,
+    "from": "2026-11-30"
+   }
   },
   "overnight": {
    "weights": {
@@ -50,39 +101,83 @@
     "real": -1.0,
     "drift": 1.0
    },
-   "sessions": 465,
-   "always_bullish": 0.5773,
+   "sessions": 468,
+   "in_sample": true,
+   "always_bullish": 0.5799,
+   "always_bullish_all_sessions": 0.5779,
    "all": {
-    "hit": 0.6149,
-    "n": 335,
-    "ci95": 0.0535
+    "hit": 0.6183,
+    "n": 338,
+    "ci95": 0.0533,
+    "wilson": [
+     0.5655,
+     0.6685
+    ]
    },
    "strong": {
-    "hit": 0.712,
-    "n": 125,
-    "ci95": 0.0877
+    "hit": 0.7165,
+    "n": 127,
+    "ci95": 0.087,
+    "wilson": [
+     0.6327,
+     0.7877
+    ]
    },
    "weak": {
-    "hit": 0.5571,
-    "n": 210,
-    "ci95": 0.0676
+    "hit": 0.5592,
+    "n": 211,
+    "ci95": 0.0675,
+    "wilson": [
+     0.4918,
+     0.6246
+    ]
    },
    "halves": [
     {
      "hit": 0.6527,
      "n": 167,
-     "ci95": 0.0758
+     "ci95": 0.0758,
+     "wilson": [
+      0.5778,
+      0.7207
+     ]
     },
     {
-     "hit": 0.5774,
-     "n": 168,
-     "ci95": 0.0756
+     "hit": 0.5848,
+     "n": 171,
+     "ci95": 0.0749,
+     "wilson": [
+      0.5099,
+      0.656
+     ]
     }
    ],
    "halves_always_bullish": [
-    0.6181,
-    0.5395
-   ]
+    0.6347,
+    0.5263
+   ],
+   "honest": {
+    "sessions": 468,
+    "directional_calls": 384,
+    "coverage": 0.8205,
+    "flat_share_of_calls": 0.1198,
+    "bullish_share_of_calls": 0.7722,
+    "always_bullish_same": 0.5799,
+    "always_bearish_same": 0.4201,
+    "previous_session_same": 0.494,
+    "block_ci95": [
+     0.568,
+     0.6686
+    ]
+   },
+   "post_freeze": {
+    "hit": null,
+    "n": 0,
+    "ci95": null,
+    "wilson": null,
+    "always_bullish_same": null,
+    "from": "2026-11-30"
+   }
   },
   "asia": {
    "weights": {
@@ -92,80 +187,168 @@
     "vix": 1.0,
     "equities": 1.0
    },
-   "sessions": 472,
-   "always_bullish": 0.512,
+   "sessions": 475,
+   "in_sample": true,
+   "always_bullish": 0.5229,
+   "always_bullish_all_sessions": 0.5107,
    "all": {
-    "hit": 0.6106,
-    "n": 303,
-    "ci95": 0.0563
+    "hit": 0.6176,
+    "n": 306,
+    "ci95": 0.056,
+    "wilson": [
+     0.5621,
+     0.6703
+    ]
    },
    "strong": {
-    "hit": 0.7051,
-    "n": 78,
-    "ci95": 0.111
+    "hit": 0.7089,
+    "n": 79,
+    "ci95": 0.1103,
+    "wilson": [
+     0.6009,
+     0.7975
+    ]
    },
    "weak": {
-    "hit": 0.5778,
-    "n": 225,
-    "ci95": 0.0653
+    "hit": 0.5859,
+    "n": 227,
+    "ci95": 0.065,
+    "wilson": [
+     0.5209,
+     0.648
+    ]
    },
    "halves": [
     {
-     "hit": 0.7133,
-     "n": 143,
-     "ci95": 0.082
+     "hit": 0.7153,
+     "n": 144,
+     "ci95": 0.0817,
+     "wilson": [
+      0.6367,
+      0.7826
+     ]
     },
     {
-     "hit": 0.5188,
-     "n": 160,
-     "ci95": 0.0775
+     "hit": 0.5309,
+     "n": 162,
+     "ci95": 0.077,
+     "wilson": [
+      0.4542,
+      0.6061
+     ]
     }
    ],
    "halves_always_bullish": [
-    0.5423,
-    0.4837
-   ]
+    0.5347,
+    0.5123
+   ],
+   "honest": {
+    "sessions": 475,
+    "directional_calls": 349,
+    "coverage": 0.7347,
+    "flat_share_of_calls": 0.1232,
+    "bullish_share_of_calls": 0.5,
+    "always_bullish_same": 0.5229,
+    "always_bearish_same": 0.4771,
+    "previous_session_same": 0.4557,
+    "block_ci95": [
+     0.5523,
+     0.6797
+    ]
+   },
+   "post_freeze": {
+    "hit": null,
+    "n": 0,
+    "ci95": null,
+    "wilson": null,
+    "always_bullish_same": null,
+    "from": "2026-11-30"
+   }
   },
   "sunday": {
    "weights": {
     "tokens": 2.0
    },
    "sessions": 83,
-   "always_bullish": 0.5152,
+   "in_sample": true,
+   "always_bullish": 0.4918,
+   "always_bullish_all_sessions": 0.5,
    "all": {
-    "hit": 0.75,
-    "n": 56,
-    "ci95": 0.131
+    "hit": 0.7049,
+    "n": 61,
+    "ci95": 0.1255,
+    "wilson": [
+     0.5811,
+     0.8045
+    ]
    },
    "strong": {
-    "hit": 0.697,
-    "n": 33,
-    "ci95": 0.1706
+    "hit": 0.6842,
+    "n": 38,
+    "ci95": 0.159,
+    "wilson": [
+     0.5254,
+     0.8092
+    ]
    },
    "weak": {
-    "hit": 0.8261,
+    "hit": 0.7391,
     "n": 23,
-    "ci95": 0.2043
+    "ci95": 0.2043,
+    "wilson": [
+     0.5353,
+     0.8745
+    ]
    },
    "halves": [
     {
-     "hit": 0.7083,
-     "n": 24,
-     "ci95": 0.2
+     "hit": 0.5926,
+     "n": 27,
+     "ci95": 0.1886,
+     "wilson": [
+      0.4073,
+      0.7549
+     ]
     },
     {
-     "hit": 0.7812,
-     "n": 32,
-     "ci95": 0.1732
+     "hit": 0.7941,
+     "n": 34,
+     "ci95": 0.1681,
+     "wilson": [
+      0.632,
+      0.8965
+     ]
     }
    ],
    "halves_always_bullish": [
-    0.6,
-    0.4444
+    0.5926,
+    0.4118
    ],
+   "honest": {
+    "sessions": 83,
+    "directional_calls": 72,
+    "coverage": 0.8675,
+    "flat_share_of_calls": 0.1528,
+    "bullish_share_of_calls": 0.4918,
+    "always_bullish_same": 0.4918,
+    "always_bearish_same": 0.5082,
+    "previous_session_same": 0.6833,
+    "block_ci95": [
+     0.5902,
+     0.8197
+    ]
+   },
+   "post_freeze": {
+    "hit": null,
+    "n": 0,
+    "ci95": null,
+    "wilson": null,
+    "always_bullish_same": null,
+    "from": "2026-11-30"
+   },
    "gap_size": {
-    "quiet_friday_pct": 0.226,
-    "big_friday_pct": 0.376,
+    "quiet_friday_pct": 0.233,
+    "big_friday_pct": 0.443,
     "n": 83,
     "big_friday_threshold_pct": 0.6
    },
@@ -175,48 +358,52 @@
     "all": {
      "hit": 0.6758,
      "n": 182,
-     "ci95": 0.0726
+     "ci95": 0.0726,
+     "wilson": [
+      0.6048,
+      0.7396
+     ]
     },
     "always_bullish": 0.6272
    },
-   "note": "Made at 17:15 ET from the weekend move of gold-backed tokens (PAXG, XAUT), which trade while futures are shut. Small sample (about 100 weekends); the 10:00 preview is less reliable because less of the weekend is priced in."
+   "note": "Made at 17:15 ET from the weekend move of gold-backed tokens (PAXG, XAUT), which trade while futures are shut. Very small sample (see n); the 10:00 preview is less reliable because less of the weekend is priced in."
   }
  },
  "ranges": {
   "ny": {
-   "coverage": 0.6979,
-   "n": 533,
+   "coverage": 0.6952,
+   "n": 538,
    "halves": [
-    0.688,
-    0.7079
+    0.684,
+    0.7063
    ],
-   "k_now": 0.899,
+   "k_now": 0.882,
    "target": 0.7,
    "window": 60
   },
   "overnight": {
-   "coverage": 0.6971,
-   "n": 515,
+   "coverage": 0.6969,
+   "n": 518,
    "halves": [
-    0.6887,
-    0.7054
+    0.6834,
+    0.7104
    ],
-   "k_now": 0.873,
+   "k_now": 0.87,
    "target": 0.7,
    "window": 60
   },
   "asia": {
-   "coverage": 0.6774,
-   "n": 527,
+   "coverage": 0.6798,
+   "n": 531,
    "halves": [
-    0.6806,
-    0.6742
+    0.6906,
+    0.6692
    ],
-   "k_now": 0.932,
+   "k_now": 0.933,
    "target": 0.7,
    "window": 60
   }
  },
- "retested_at": "2026-11-29T06:11-05:00",
+ "retested_at": "2026-11-29T06:44-05:00",
  "warnings": []
 }

@@ -48,7 +48,7 @@ public class WidgetDataTest {
     public void textLines() throws Exception {
         JSONArray w = week();
         JSONObject asia = w.getJSONObject(2);
-        assertEquals("59% right in testing · range ±41", WidgetData.detail(asia));
+        assertEquals("Backtest 59% (in-sample) · range ±41", WidgetData.detail(asia));
         assertEquals("live · until 02:00 ET", WidgetData.status(asia, at("2026-11-29T20:00:00-05:00")));
         assertEquals("starts 18:00 ET", WidgetData.status(asia, at("2026-11-29T17:40:00-05:00")));
         assertEquals("No clear lean · range ±41", WidgetData.detail(w.getJSONObject(3)));

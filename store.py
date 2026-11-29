@@ -206,16 +206,19 @@ def history(limit: int = 40) -> list[dict]:
 def week_summary(first: dt.date, last: dt.date) -> dict | None:
     """Graded calls whose day is in [first, last]: overall and per type, plus how often the range held."""
     with _conn() as c:
-        rows = [_row(r) for r in c.execute("""SELECT kind, result, payload FROM calls
+        rows = [_row(r) for r in c.execute("""SELECT kind, lean, result, payload FROM calls
                     WHERE day BETWEEN ? AND ? AND result IN ('win','loss','flat')""",
                                             (first.isoformat(), last.isoformat()))]
     if not rows:
         return None
+    dirl = [r for r in rows if r["lean"] != "neutral"]           # neutral calls use another rule: counted apart
+    neut = [r for r in rows if r["lean"] == "neutral"]
     count = lambda rs: (sum(r["result"] == "win" for r in rs), sum(r["result"] in ("win", "loss") for r in rs))
-    w, n = count(rows)
-    per = {k: count([r for r in rows if r["kind"] == k]) for k in LABELS}
+    w, n = count(dirl)
+    per = {k: count([r for r in dirl if r["kind"] == k]) for k in LABELS}
     rng = [r["payload"]["range"]["inside"] for r in rows if "inside" in (r["payload"].get("range") or {})]
-    return {"win": w, "n": n, "flat": sum(r["result"] == "flat" for r in rows), "per": {k: v for k, v in per.items() if v[1]},
+    return {"win": w, "n": n, "flat": sum(r["result"] == "flat" for r in dirl), "per": {k: v for k, v in per.items() if v[1]},
+            "neutral_win": sum(r["result"] == "win" for r in neut), "neutral_n": len(neut),
             "range_inside": sum(rng), "range_n": len(rng)}
 
 
@@ -231,19 +234,45 @@ def range_stats() -> dict:
     return out
 
 
+def wilson(k: int, n: int, z: float = 1.96) -> list | None:
+    """Wilson 95% interval for k of n (assumes independent calls; see RESEARCH_METHODOLOGY.md)."""
+    if not n:
+        return None
+    p = k / n
+    c = (p + z * z / (2 * n)) / (1 + z * z / n)
+    h = z * (p * (1 - p) / n + z * z / (4 * n * n)) ** 0.5 / (1 + z * z / n)
+    return [round(c - h, 3), round(c + h, 3)]
+
+
 def stats() -> dict:
+    """Live record per call type. Directional (bullish/bearish) and neutral calls are graded by different
+    rules, so they are reported separately; the top-level win/loss/flat/hit_rate are directional only.
+    (Before 2026-11-29 they mixed neutral wins in; AUDIT_REPORT G2.)"""
     out = {}
     with _conn() as c:
         for kind in ("ny", "overnight", "asia", "sunday", "all"):
-            q = "SELECT result, COUNT(*) n FROM calls WHERE result IN ('win','loss','flat')"
+            q = "SELECT lean, result, COUNT(*) n FROM calls WHERE result IN ('win','loss','flat')"
             args: tuple = ()
             if kind != "all":
                 q += " AND kind=?"
                 args = (kind,)
-            rows = {r["result"]: r["n"] for r in c.execute(q + " GROUP BY result", args)}
-            w, l, f = rows.get("win", 0), rows.get("loss", 0), rows.get("flat", 0)
-            out[kind] = {"win": w, "loss": l, "flat": f,
-                         "hit_rate": round(w / (w + l), 3) if (w + l) else None}
+            rows = list(c.execute(q + " GROUP BY lean, result", args))
+            d = {"win": 0, "loss": 0, "flat": 0}
+            nt = {"win": 0, "loss": 0}
+            for r in rows:
+                if r["lean"] == "neutral":
+                    nt[r["result"]] = nt.get(r["result"], 0) + r["n"]
+                else:
+                    d[r["result"]] += r["n"]
+            w, l, f = d["win"], d["loss"], d["flat"]
+            calls = w + l + f
+            out[kind] = {"win": w, "loss": l, "flat": f, "calls": calls,
+                         "hit_rate": round(w / (w + l), 3) if (w + l) else None, "wilson": wilson(w, w + l),
+                         "flat_share": round(f / calls, 3) if calls else None,
+                         "neutral": {"n": nt["win"] + nt["loss"], "win": nt["win"], "loss": nt["loss"],
+                                     "hit_rate": round(nt["win"] / (nt["win"] + nt["loss"]), 3)
+                                     if nt["win"] + nt["loss"] else None,
+                                     "rule": f"right if gold moved less than {GRADING['neutral_band'] * 100:.1f}%"}}
     return out
 
 
@@ -328,7 +357,7 @@ def _hit(rows: list[dict]) -> dict:
     l = sum(r["result"] == "loss" for r in rows)
     n = w + l
     return {"hit": round(w / n, 3) if n else None, "n": n,
-            "ci95": round(1.96 * (0.25 / n) ** 0.5, 3) if n else None}
+            "ci95": round(1.96 * (0.25 / n) ** 0.5, 3) if n else None, "wilson": wilson(w, n)}
 
 
 def live_vs_tested(model_stats: dict) -> dict:

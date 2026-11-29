@@ -219,14 +219,66 @@ def overnight_dataset(daily: pd.DataFrame, hours: int = 14, min_bars: int = 8):
 STATS_OUT = Path(__file__).parent / "model_stats.json"
 
 
+def wilson(k: int, n: int, z: float = 1.96) -> list | None:
+    """Wilson 95% interval for k hits out of n (assumes independent sessions)."""
+    if not n:
+        return None
+    p = k / n
+    c = (p + z * z / (2 * n)) / (1 + z * z / n)
+    h = z * math.sqrt(p * (1 - p) / n + z * z / (4 * n * n)) / (1 + z * z / n)
+    return [round(c - h, 4), round(c + h, 4)]
+
+
+def block_ci(hits: np.ndarray, block: int = 10, reps: int = 2000, seed: int = 0) -> list | None:
+    """Moving-block bootstrap 95% interval for a hit rate. Resampling runs of `block` consecutive calls
+    keeps streaks (similar market regimes) together, so it shows how much wider the uncertainty is when
+    sessions aren't independent. Fixed seed, so the published numbers are reproducible."""
+    n = len(hits)
+    if n < 2 * block:
+        return None
+    rng = np.random.default_rng(seed)
+    k = int(math.ceil(n / block))
+    ext = np.concatenate([hits, hits[:block]])                 # circular, so every call can start a block
+    starts = rng.integers(0, n, size=(reps, k))
+    idx = (starts[:, :, None] + np.arange(block)).reshape(reps, -1)[:, :n]
+    means = ext[idx].mean(axis=1)
+    return [round(float(np.percentile(means, 2.5)), 4), round(float(np.percentile(means, 97.5)), 4)]
+
+
 def bucket(s: pd.Series, r: pd.Series, lo: float, hi: float) -> dict:
     s, r = s.align(r, join="inner")
     # same rule as engine.rate(): a directional call (|s| > LEAN_THRESHOLD) with lo <= |s| < hi
     m = (r.abs() >= FLAT) & (s.abs() > engine.LEAN_THRESHOLD) & (s.abs() >= lo) & (s.abs() < hi)
     n = int(m.sum())
-    hit = float((np.sign(s[m]) == np.sign(r[m])).mean()) if n else None
-    return {"hit": round(hit, 4) if hit is not None else None, "n": n,
-            "ci95": round(1.96 * math.sqrt(0.25 / n), 4) if n else None}
+    k = int((np.sign(s[m]) == np.sign(r[m])).sum()) if n else 0
+    return {"hit": round(k / n, 4) if n else None, "n": n,
+            "ci95": round(1.96 * math.sqrt(0.25 / n), 4) if n else None, "wilson": wilson(k, n)}
+
+
+def honest(s: pd.Series, r: pd.Series) -> dict:
+    """The comparisons a fair reader needs, all on the SAME sessions the model made a directional call:
+    always bullish, always bearish, and 'same direction as the previous session of this kind'. Plus how
+    often the model calls at all (coverage), how many calls ended flat, and a block-bootstrap interval."""
+    s, r = s.align(r, join="inner")
+    prev = r.shift(1)
+    directional = s.abs() > engine.LEAN_THRESHOLD
+    mv = r.abs() >= FLAT
+    m = directional & mv
+    n = int(m.sum())
+    if not n:
+        return {"n": 0}
+    hits = (np.sign(s[m]) == np.sign(r[m])).to_numpy(dtype=float)
+    pm = m & prev.notna() & (prev.abs() > 0)
+    ab = float((r[m] > 0).mean())
+    return {
+        "sessions": int(len(r)), "directional_calls": int(directional.sum()),
+        "coverage": round(float(directional.mean()), 4),
+        "flat_share_of_calls": round(float((directional & ~mv).sum() / max(1, directional.sum())), 4),
+        "bullish_share_of_calls": round(float((s[m] > 0).mean()), 4),
+        "always_bullish_same": round(ab, 4), "always_bearish_same": round(1 - ab, 4),
+        "previous_session_same": round(float((np.sign(prev[pm]) == np.sign(r[pm])).mean()), 4) if pm.any() else None,
+        "block_ci95": block_ci(hits),
+    }
 
 
 # ---------------------------------------------------------------- E: Sunday reopen gap
@@ -349,32 +401,60 @@ def model_stats(V2, r2, V3, r3, sunday=None, asia=None, ranges=None):
     and overall, split into strong (|score| >= engine.STRONG) and weak calls. Writes model_stats.json,
     which the app shows next to every call. Untestable votes (news, live session move) are left out."""
     V3 = V3.assign(drift=1.0)
-    out = {"tested_from": str(r2.index[0].date()), "tested_to": str(r2.index[-1].date()),
+    out = {"tested_from": str(r2.index[0].date()),
+           "tested_to": str(min(r2.index[-1], pd.Timestamp(engine.MODEL_FROZEN_ON)).date()),
            "method": "Fixed weights scored on each half of ~2 years of hourly gold separately; the model was "
                      "chosen because it beat 'always bullish' in both halves. News is not included (no history).",
+           "selection": {
+               "in_sample": True, "model_version": engine.MODEL_VERSION, "frozen_on": engine.MODEL_FROZEN_ON,
+               "candidates_tested": "about 40 models and single-factor screens across NY, overnight, Asia, Sunday "
+                                    "and London (research/CANDIDATES.md)",
+               "note": "These rates come from the same data the models were chosen on, so they are likely "
+                       "optimistic. Only sessions after the freeze (post_freeze) and the live record are "
+                       "out-of-sample."},
            "strong_threshold": engine.STRONG, "models": {}}
     if ranges:
         out["ranges"] = ranges
     print("\nD. THE APP'S CURRENT MODELS (engine.PROFILES)")
     runs = ([("ny", V2, r2), ("overnight", V3, r3)] + ([("asia",) + asia] if asia else [])
             + ([("sunday", sunday["V"], sunday["r"])] if sunday else []))
+    frozen = pd.Timestamp(engine.MODEL_FROZEN_ON)
     for kind, V, r in runs:
         w = {k: v for k, v in engine.PROFILES[kind].items() if v and k in V.columns}
         s = score(V, w)
-        h = len(r) // 2
-        mv = r.abs() >= FLAT
-        res = {"weights": w, "sessions": int(len(r)),
-               "always_bullish": round(float(((r > 0) & mv).sum() / mv.sum()), 4),
-               "all": bucket(s, r, 0, 9), "strong": bucket(s, r, engine.STRONG, 9), "weak": bucket(s, r, 0, engine.STRONG),
-               "halves": [bucket(s.iloc[:h], r.iloc[:h], 0, 9), bucket(s.iloc[h:], r.iloc[h:], 0, 9)],
-               "halves_always_bullish": [round(float(((r.iloc[:h] > 0) & mv.iloc[:h]).sum() / mv.iloc[:h].sum()), 4),
-                                         round(float(((r.iloc[h:] > 0) & mv.iloc[h:]).sum() / mv.iloc[h:].sum()), 4)]}
+        s, r = s.align(r, join="inner")
+        dev = r.index <= frozen                 # sessions the model was chosen on (in-sample)
+        sd, rd = s[dev], r[dev]
+        h = len(rd) // 2
+        hd = honest(sd, rd)
+        # "always bullish" is measured on the same sessions the model called (it used to be all sessions;
+        # the difference was at most ~1 point, AUDIT_REPORT M3). The all-sessions figure is kept beside it.
+        same_half = [honest(sd.iloc[:h], rd.iloc[:h]), honest(sd.iloc[h:], rd.iloc[h:])]
+        mvd = rd.abs() >= FLAT
+        res = {"weights": w, "sessions": int(len(rd)), "in_sample": True,
+               "always_bullish": hd.get("always_bullish_same"),
+               "always_bullish_all_sessions": round(float(((rd > 0) & mvd).sum() / mvd.sum()), 4),
+               "all": bucket(sd, rd, 0, 9), "strong": bucket(sd, rd, engine.STRONG, 9), "weak": bucket(sd, rd, 0, engine.STRONG),
+               "halves": [bucket(sd.iloc[:h], rd.iloc[:h], 0, 9), bucket(sd.iloc[h:], rd.iloc[h:], 0, 9)],
+               "halves_always_bullish": [x.get("always_bullish_same") for x in same_half],
+               "honest": hd,
+               # Sessions after the freeze were never used to choose anything: a genuine out-of-sample replay
+               # that grows every month (the live record is the other clean test).
+               "post_freeze": dict(bucket(s[~dev], r[~dev], 0, 9), **{
+                   "always_bullish_same": honest(s[~dev], r[~dev]).get("always_bullish_same"),
+                   "from": str((frozen + pd.Timedelta(days=1)).date())})}
         if kind == "sunday":
             res.update(gap_size=sunday["gap_size"], proxy_long=sunday["proxy_long"],
                        note="Made at 17:15 ET from the weekend move of gold-backed tokens (PAXG, XAUT), which trade "
-                            "while futures are shut. Small sample (about 100 weekends); the 10:00 preview is less "
+                            "while futures are shut. Very small sample (see n); the 10:00 preview is less "
                             "reliable because less of the weekend is priced in.")
         out["models"][kind] = res
+        hn, a = res["honest"], res["all"]
+        print(f"             Wilson {pct(a['wilson'][0])}–{pct(a['wilson'][1])}, block bootstrap "
+              f"{pct((hn.get('block_ci95') or [None])[0])}–{pct((hn.get('block_ci95') or [None, None])[1])} | "
+              f"same sessions: bullish {pct(hn.get('always_bullish_same'))}, bearish {pct(hn.get('always_bearish_same'))}, "
+              f"previous session {pct(hn.get('previous_session_same'))} | calls on {pct(hn.get('coverage'))} of sessions, "
+              f"{pct(hn.get('flat_share_of_calls'))} ended flat | post-freeze n={res['post_freeze']['n']}")
         print(f"  {kind:<10} all {pct(res['all']['hit'])} (n={res['all']['n']})  strong {pct(res['strong']['hit'])} "
               f"(n={res['strong']['n']})  weak {pct(res['weak']['hit'])} (n={res['weak']['n']})  "
               f"halves {pct(res['halves'][0]['hit'])} / {pct(res['halves'][1]['hit'])}  "
@@ -386,11 +466,11 @@ def model_stats(V2, r2, V3, r3, sunday=None, asia=None, ranges=None):
     for kind, m in out["models"].items():
         if m["all"]["hit"] is None:
             continue
-        if m["all"]["hit"] <= m["always_bullish"]:
+        if m["always_bullish"] is not None and m["all"]["hit"] <= m["always_bullish"]:
             out["warnings"].append({"kind": kind, "text": f"Overall {m['all']['hit'] * 100:.0f}% no longer beats "
                                                           f"'always bullish' ({m['always_bullish'] * 100:.0f}%)."})
         for i, (h, ab) in enumerate(zip(m["halves"], m["halves_always_bullish"])):
-            if h["hit"] is not None and h["hit"] < ab - 0.03:
+            if h["hit"] is not None and ab is not None and h["hit"] < ab - 0.03:
                 out["warnings"].append({"kind": kind, "text": f"In the {'earlier' if i == 0 else 'recent'} half it got "
                                                               f"{h['hit'] * 100:.0f}% vs {ab * 100:.0f}% for 'always bullish'."})
     for w in out["warnings"]:

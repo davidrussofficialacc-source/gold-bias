@@ -1,5 +1,32 @@
 # Changelog
 
+## 2026-11-29 — Audit step 2: honest reporting
+
+Findings M1–M4 and G2 in AUDIT_REPORT.md.
+
+- **Backtest numbers are labelled in-sample** everywhere they appear:
+  - the app's badges and the "Backtest (in-sample)" panel;
+  - call notifications ("58% in backtest (in-sample)");
+  - the AI write-up prompt, which is now told never to call the hit rate a probability or confidence;
+  - the widget and notification fallback text on the phone, from the next APK.
+- **`model_stats.json` (backtest section D) now includes:**
+  - Wilson intervals;
+  - a moving-block bootstrap interval;
+  - always bullish, always bearish and previous-session baselines, all on the **same sessions** the model called (`always_bullish` used to be over all sessions; at most ~1 point different);
+  - coverage and flat share;
+  - a `selection` note;
+  - `post_freeze`: sessions after the 2026-11-29 freeze, re-scored monthly as a clean out-of-sample check.
+- **Live stats split directional from neutral.**
+  - `store.stats()` top-level numbers are now directional only. Neutral calls are reported under `neutral` with their own rule.
+  - The weekly recap does the same.
+  - The Record tab shows flats, the Wilson range and a small-sample warning. Its rings stay grey until there are 30 calls.
+- **Research record:**
+  - the candidate-search scripts are now in `research/`, sanitised (no personal paths or secrets);
+  - `research/CANDIDATES.md` logs ~40 candidates and what was kept;
+  - `RESEARCH_METHODOLOGY.md` added.
+- **Tests:** `tests/test_reporting.py`, 8 more (22 Python tests in total).
+- **Fix:** the AI prompt described NY as 08:20–17:00; it now says 08:00–17:00.
+
 ## 2026-11-29 — Audit step 1: protect the live record
 
 Findings G1, G3, S1 and M1 in AUDIT_REPORT.md.

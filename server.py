@@ -249,7 +249,7 @@ def finish_writeups(refresh_news: bool = False) -> int:
 def call_alert(c: dict):
     comb = c["payload"]["combined"]
     t = comb.get("tested")
-    body = (f"{round(t['hit'] * 100)}% right in testing" if t else
+    body = (f"{round(t['hit'] * 100)}% in backtest (in-sample)" if t else
             "No clear lean" if comb["lean"] == "neutral" else "Not backtested")
     hm = lambda iso: dt.datetime.fromisoformat(iso).strftime("%H:%M")
     rng = c["payload"].get("range")
@@ -340,8 +340,11 @@ def weekly_recap(now: dt.datetime):
     short = {"ny": "NY", "overnight": "Overnight", "asia": "Asia", "sunday": "Sunday"}
     parts = [f"{short[k]} {w}/{n}" for k, (w, n) in s["per"].items()]
     body = (" · ".join(parts) + (f" · {s['flat']} flat" if s["flat"] else "") + "."
-            + (f" Range held {s['range_inside']} of {s['range_n']} sessions." if s["range_n"] else ""))
-    title = f"Week recap: {s['win']} of {s['n']} right{pc}" if s["n"] else "Week recap: every call was flat"
+            + (f" Neutral calls: {s['neutral_win']} of {s['neutral_n']} right (scored separately)." if s["neutral_n"] else "")
+            + (f" Range held {s['range_inside']} of {s['range_n']} sessions." if s["range_n"] else "")
+            + (f" Small sample: {s['n']} directional calls is mostly noise." if 0 < s["n"] < 30 else ""))
+    title = (f"Week recap: {s['win']} of {s['n']} directional calls right{pc}" if s["n"]
+             else "Week recap: no directional calls graded")
     store.add_alert(f"weekly:{now.date().isoformat()}", "result", title, body)
 
 

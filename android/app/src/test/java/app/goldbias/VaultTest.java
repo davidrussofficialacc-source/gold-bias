@@ -27,7 +27,7 @@ public class VaultTest {
         List<Calls.Call> fresh = Calls.newSince(s, 1);
         assertEquals(1, fresh.size());
         assertEquals("New York call: BEARISH", fresh.get(0).title());
-        assertEquals("61% right in testing · 08:20 to 17:00 ET", fresh.get(0).body());
+        assertEquals("61% in backtest (in-sample) · 08:20 to 17:00 ET", fresh.get(0).body());
         assertEquals(2, Calls.newSince(s, 0).size());
         assertEquals("Overnight call: BULLISH", Calls.newSince(s, 0).get(0).title());
     }

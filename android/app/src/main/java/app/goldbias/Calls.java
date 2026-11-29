@@ -40,9 +40,10 @@ public final class Calls {
             return label() + ": " + lean.toUpperCase(Locale.US);
         }
 
-        /** e.g. "72% right in testing · 18:00 to 08:00 ET" (confidence = the call's tested hit rate) */
+        /** e.g. "72% in backtest (in-sample) · 18:00 to 08:00 ET". confidence = the call type's historical
+         *  hit rate on the data the model was chosen on: not a probability for this call. */
         public String body() {
-            String s = Math.round(confidence * 100) + "% right in testing";
+            String s = Math.round(confidence * 100) + "% in backtest (in-sample)";
             String a = hhmm(start), b = hhmm(end);
             if (!a.isEmpty() && !b.isEmpty()) s += " · " + a + " to " + b + " ET";
             return s;

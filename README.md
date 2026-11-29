@@ -24,7 +24,7 @@ GitHub Actions runs `cloud_run.py` every 15 minutes (`.github/workflows/gold-bia
 
 | Call | Made at (ET) | Graded over |
 |---|---|---|
-| New York session | 07:50 Mon–Fri | 08:20 → 17:00 |
+| New York session | 07:45 Mon–Fri | 08:00 → 17:00 |
 | Overnight (Asia + London) | 17:30 Sun–Thu | 18:00 → 08:00 next day |
 | Sunday reopen gap | 10:00 Sunday | Friday's close → Sunday 19:00 |
 | Now (live) | every 90 s | not graded |

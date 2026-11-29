@@ -171,7 +171,8 @@ class GradePending(TempDB):
         self.fake_prices(2000.0, 2010.0)
         store.grade_pending()
         self.assertEqual(store.get("ny", d)["result"], "unofficial")
-        self.assertEqual(store.stats()["ny"], {"win": 0, "loss": 0, "flat": 0, "hit_rate": None})
+        s = store.stats()["ny"]
+        self.assertEqual((s["win"], s["loss"], s["flat"], s["hit_rate"], s["neutral"]["n"]), (0, 0, 0, None, 0))
 
 
 class FrozenModelAndSessions(unittest.TestCase):

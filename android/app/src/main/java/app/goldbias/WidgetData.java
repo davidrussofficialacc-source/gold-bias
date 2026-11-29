@@ -104,7 +104,7 @@ final class WidgetData {
     static String detail(JSONObject c) {
         double hit = c.optDouble("hit", -1), half = c.optDouble("half", -1);
         String s = "neutral".equals(c.optString("lean")) ? "No clear lean"
-                : hit >= 0 ? Math.round(hit * 100) + "% right in testing" : "Not backtested";
+                : hit >= 0 ? "Backtest " + Math.round(hit * 100) + "% (in-sample)" : "Not backtested";
         if (half > 0) s += " · range ±" + Math.round(half);
         return s;
     }

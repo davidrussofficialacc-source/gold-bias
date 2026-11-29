@@ -170,7 +170,8 @@ MODEL_STATS = _load_stats()
 
 
 def rate(combined: dict, kind: str, now: dt.datetime | None = None) -> dict:
-    """Attach how often calls like this one were right in testing. `confidence` becomes that hit rate
+    """Attach how often calls like this one were right in the (in-sample) backtest. `confidence` becomes that
+    historical hit rate. It is NOT a probability for this call (see RESEARCH_METHODOLOGY.md)
     (0.5 = untested), and `strength` keeps the raw 0-1 size of the score for the gauge."""
     prof = profile_for(kind, now)
     strong = abs(combined["score"]) >= STRONG
