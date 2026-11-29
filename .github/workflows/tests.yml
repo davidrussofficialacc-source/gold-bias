@@ -20,7 +20,7 @@ jobs:
           python-version: "3.12"
           cache: pip
       - name: Install
-        run: pip install -q -r requirements.txt cryptography
+        run: pip install -q -r requirements.lock
       - name: Installed versions
         run: pip freeze
       - name: Run tests

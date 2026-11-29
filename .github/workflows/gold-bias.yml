@@ -42,13 +42,13 @@ jobs:
         id: venv
         with:
           path: .venv
-          key: venv-${{ runner.os }}-${{ steps.py.outputs.python-version }}-${{ hashFiles('requirements.txt') }}
+          key: venv-${{ runner.os }}-${{ steps.py.outputs.python-version }}-${{ hashFiles('requirements.lock') }}
 
-      - name: Install
+      - name: Install (exact versions)
         if: steps.venv.outputs.cache-hit != 'true'
         run: |
           python -m venv .venv
-          .venv/bin/pip install -q -r requirements.txt cryptography
+          .venv/bin/pip install -q -r requirements.lock
 
       - name: Use the environment
         run: echo "$GITHUB_WORKSPACE/.venv/bin" >> "$GITHUB_PATH"

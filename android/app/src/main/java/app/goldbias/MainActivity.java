@@ -46,6 +46,10 @@ public class MainActivity extends Activity {
         s.setDomStorageEnabled(true);
         s.setCacheMode(WebSettings.LOAD_DEFAULT);
         s.setMediaPlaybackRequiresUserGesture(true);
+        // Nothing local is ever loaded: no file or content:// access for the page (the default for this
+        // target SDK, set explicitly so it can't change silently).
+        s.setAllowFileAccess(false);
+        s.setAllowContentAccess(false);
 
         web.addJavascriptInterface(new Bridge(), "GoldBiasApp");
         web.setWebViewClient(new WebViewClient() {

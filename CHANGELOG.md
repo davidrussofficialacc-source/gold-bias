@@ -1,5 +1,28 @@
 # Changelog
 
+## 2026-11-29 — Audit step 5: security
+
+Findings X1–X10 in AUDIT_REPORT.md.
+
+- **Worker `/run`:**
+  - each signed request works **once** (a replay gets 409);
+  - each task has a **20 s cooldown** (429), held in the Durable Object;
+  - the auth logic moved to `trigger/auth.js`, with `node --test` tests;
+  - deployed and checked live: 200 / 409 / 429 / 401.
+- **Web page:**
+  - **Content-Security-Policy**: scripts, connections and fonts only from the site, the Worker and Google Fonts;
+  - news links limited to http(s);
+  - single quotes escaped too.
+- **Encryption:** new files use **600,000 PBKDF2 rounds** (was 310,000).
+  - Every reader (Python, browser, Android) takes the round count from the file and refuses unknown formats or out-of-range counts, so existing files and the key backup still open.
+  - Also fixed: `vault._key` captured the round count when the module loaded (found by a new test).
+- **Supply chain:**
+  - third-party actions pinned to commit SHAs;
+  - Python packages pinned in `requirements.lock`, now used by all three workflows (it is also the venv cache key);
+  - Worker tests added to CI.
+- **Android:** WebView file and content access set off explicitly. Ships with the next APK, along with the format checks in `Vault.java` and the widget wording from step 2.
+- **Docs:** `SECURITY.md` and `TESTING.md` added.
+
 ## 2026-11-29 — Audit step 4: data quality and pipeline status
 
 Findings D1–D3, P1 and P2 in AUDIT_REPORT.md.
