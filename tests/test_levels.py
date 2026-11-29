@@ -85,6 +85,9 @@ class PineScript(unittest.TestCase):
             self.assertIn(f"plot({sw} ? {var} : na", s)                 # price tag follows the switch
             self.assertIn(f"if barstate.islast and {sw} and na({var}Ln)", s)   # line only when switched on
             self.assertIn(f'"{dict(callW="Call wall", putW="Put wall", flip="Gamma flip", pain="Max pain", emHi="EM high", rngHi="New York range high", rngLo="New York range low")[var]} " + str.tostring({var}', s)
+        # no half-working Style checkboxes: every plot is editable=false, so Inputs -> Show is the only switch
+        plots = [ln for ln in s.splitlines() if ln.startswith("plot(")]
+        self.assertTrue(plots and all("editable=false" in ln for ln in plots))
         self.assertNotIn("barstate.islastconfirmedhistory", s)          # the old floating labels
         self.assertNotIn("trackprice", s)                               # no lines painted over past bars
         # lines anchored to a real bar (a time inside a market closure made them collapse into a vertical stub)

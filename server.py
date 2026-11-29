@@ -661,6 +661,7 @@ def pine_script(lv: dict, now: dt.datetime, rng: tuple[str, dict] | None = None)
         out.append('showRange = input.bool(true, "Session range (tested)", group="Show")')
     out += ['showText = input.bool(true, "Labels at the right edge", group="Show")',
             'showInfo = input.bool(true, "Age box", group="Show")', "",
+            '// To hide a level: indicator settings -> Inputs -> "Show". (Style tab checkboxes can\'t reach lines.)',
             # Lines start at the first bar at/after the time the levels were made. (Anchoring them to that time
             # directly failed when it fell in a market closure: both ends landed on one point, drawn vertically.)
             "var int genBar = na",
@@ -675,7 +676,9 @@ def pine_script(lv: dict, now: dt.datetime, rng: tuple[str, dict] | None = None)
         out += [
             f'{var} = input.float({value}, "{name}", group="Levels (from the app)")',
             f"var line {var}Ln = na",
-            f'plot({sw} ? {var} : na, "{name}", {c}, display=display.price_scale)',
+            # editable=false: keep it out of the Style tab, whose checkbox would hide only this price tag and
+            # not the line or label (drawings it can't reach). Inputs -> Show is the one switch for all three.
+            f'plot({sw} ? {var} : na, "{name}", {c}, display=display.price_scale, editable=false)',
             f"if barstate.islast and {sw} and na({var}Ln)",
             f"    {var}Ln := line.new(startBar, {var}, startBar + 1, {var}, xloc=xloc.bar_index, extend=extend.right, "
             f"color={c}, width=2)",
