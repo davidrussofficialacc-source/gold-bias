@@ -143,6 +143,10 @@
   .progress-l { display: flex; justify-content: space-between; font-size: 11px; color: var(--dim); position: relative; }
   .meta { text-align: center; font-size: 11.5px; color: var(--dim); margin-top: 14px; position: relative; }
   .meta .amber, .rerun .amber { color: var(--amber); font-weight: 600; }
+  .stalebar { margin: 8px 16px 0; padding: 10px 12px; border-radius: 12px; font-size: 13px; line-height: 1.4;
+    background: rgba(240,164,60,.12); border: 1px solid rgba(240,164,60,.45); color: var(--text); }
+  .stalebar b { color: var(--amber); }
+  .dq { max-width: 420px; margin: 10px auto 0; font-size: 12px; text-align: center; color: var(--amber); position: relative; }
   .rerun { max-width: 420px; margin: 12px auto 0; padding: 10px 12px; border-radius: 12px; font-size: 12.5px; text-align: center;
     border: 1px dashed var(--line2); color: var(--muted); position: relative; }
   .rerun b.bullish { color: var(--bull); } .rerun b.bearish { color: var(--bear); } .rerun b.neutral { color: var(--neu); }
@@ -330,6 +334,7 @@
     <button class="icon" id="reload" aria-label="Refresh"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg></button>
   </header>
   <div class="ticker"><div class="tape num" id="mkts"></div></div>
+  <div class="stalebar" id="stalebar" hidden></div>
 
   <main class="views">
     <section class="view" data-view="today">
@@ -371,6 +376,10 @@
       <div class="card">
         <h2>Live vs backtest <span class="r">is it holding up?</span></h2>
         <div class="acc num" id="lvt"></div>
+      </div>
+      <div class="card">
+        <h2>System status <span class="r">is it updating?</span></h2>
+        <div class="acc num" id="pipe"></div>
       </div>
       <div class="card">
         <h2>Backtest (in-sample) <span class="r" id="accsrc"></span></h2>
@@ -591,6 +600,9 @@ function renderHero() {
       : m.delayed ? ` · <b class="amber">delayed</b>: made after the session started` : "";
     extra += `<div class="meta">${dayD(c.day)} · made ${tET(c.created)} · gold ${fmt(c.payload.gold_at_call)}${gap}${flag}
       ${m.model ? ` · model ${esc(m.model.version)}${m.model.frozen ? "" : " (changed)"}` : ""}</div>`;
+    const q = c.payload.inputs;
+    if (q && q.status === "degraded") extra += `<div class="dq">⚠ Made with incomplete data: ${esc(q.text)}.
+      ${Math.round(q.weight_available * 100)}% of the model's inputs were available.</div>`;
     const rr = S.reruns && S.reruns[k];
     if (rr) extra += `<div class="rerun">Re-run ${tET(rr.created)}: <b class="${rr.lean}">${rr.lean.toUpperCase()}</b> (${sgn(rr.score)})
       <span>Not graded. The ${tET(c.created)} call above is the one that counts.</span></div>`;
@@ -618,11 +630,12 @@ function rangeHTML(c) {
                                     : `<span class="rng-s out">moved ${sgn(r.moved, 0)} · beyond the range</span>`)
     : px != null ? `<span class="rng-s ${Math.abs(px - center) <= r.half ? "in" : "out"}">now ${sgn(px - center, 0)} from ${fmt(center, 0)}</span>` : "";
   const cov = r.tested_coverage ? Math.round(r.tested_coverage * 100) : 70;
+  const volNote = r.vol_stale ? `<div class="rng-l" style="text-align:center;height:auto;color:var(--amber)">Volatility index is from ${esc(r.gvz_date)}, older than usual</div>` : "";
   return `<div class="rng" title="Sized from gold's volatility index (GVZ ${r.gvz}). In testing, ${cov}% of sessions closed inside a range like this. It's about size, not direction.">
     <div class="rng-h"><span>Expected range</span><b class="num">±${fmt(r.half, 0)}</b>${status}</div>
     <div class="rng-t"><u style="left:${P(lo)}%;width:${P(hi) - P(lo)}%"></u><s style="left:${P(center)}%"></s>${px != null ? `<i style="left:${P(px)}%"></i>` : ""}</div>
     <div class="rng-l num"><span style="left:${P(lo)}%">${fmt(lo, 0)}</span><span style="left:${P(hi)}%">${fmt(hi, 0)}</span></div>
-    ${r.widened_for ? `<div class="rng-l" style="text-align:center;height:auto;margin-top:2px">Widened ×1.5 for ${esc(r.widened_for.join(", "))}</div>` : ""}</div>`;
+    ${r.widened_for ? `<div class="rng-l" style="text-align:center;height:auto;margin-top:2px">Widened ×1.5 for ${esc(r.widened_for.join(", "))}</div>` : ""}${volNote}</div>`;
 }
 // How often calls like this one were right when the model was tested (model_stats.json via engine.rate).
 function testedHTML(comb) {
@@ -801,7 +814,7 @@ function renderHistory() {
           ? ` · ${h.range.inside ? "in range" : "beyond range"} ±${fmt(h.range.half, 0)}` : ""}</div></div>${resultTag(h)}</div>`).join("")
     || `<p class="empty">No calls logged yet.</p>`;
   $("log").textContent = S.log.join("\n");
-  renderAccuracy(); renderLiveVsTested(); renderResearch(); renderAlerts();
+  renderAccuracy(); renderLiveVsTested(); renderResearch(); renderAlerts(); renderPipeline();
 }
 const STATUS = {too_early: ["Too early", ""], on_track: ["On track", "good"], below_tested: ["Below test", "bad"], above_tested: ["Above test", "good"]};
 function renderLiveVsTested() {
@@ -879,9 +892,37 @@ function renderAccuracy() {
     A hit rate here is how often past calls were right, not a probability for the next one.</div>`;
 }
 
+// ---- stale data: an old call must never look current
+function staleCheck() {
+  const bar = $("stalebar");
+  if (!STATIC || !S) { bar.hidden = true; return; }
+  const mins = (Date.now() - new Date(S.now)) / 60000;
+  const sat = new Date().toLocaleDateString("en-US", {timeZone: "America/New_York", weekday: "short"}) === "Sat";
+  if (mins <= (sat ? 7 * 60 : 45)) { bar.hidden = true; return; }
+  const e = (S.pipeline || {}).last_error;
+  bar.hidden = false;
+  bar.innerHTML = `<b>This data is ${dur(mins * 60000)} old.</b> It normally updates every ${sat ? "6 hours on Saturdays" : "15 minutes"},
+    so updates may be failing and the calls below may be out of date.${e ? ` Last problem: ${esc(e.where)}: ${esc(e.error)} (${tET(e.at)}).` : ""}
+    Check your connection and tap refresh.`;
+}
+function renderPipeline() {
+  const P = S.pipeline;
+  if (!P) { $("pipe").innerHTML = `<p class="empty">Status starts with the next cloud run.</p>`; return; }
+  const ago = iso => iso ? `${tET(iso)} (${dur(Date.now() - new Date(iso))} ago)` : "—";
+  const d = P.data || {}, e = P.last_error;
+  $("pipe").innerHTML = `<div class="sub2">Data published: <b>${ago(S.now)}</b></div>
+    <div class="sub2">Last cloud run finished: ${ago(P.last_run_ok_at)}${P.last_run_seconds ? ` in ${P.last_run_seconds}s` : ""} · AI pass: ${ago(P.last_ai_at)}</div>
+    <div class="sub2">Latest call made: ${ago(P.last_call_created_at)}</div>
+    <div class="sub2">Market data this run: ${d.failed && d.failed.length ? `<b style="color:var(--amber)">failed: ${esc(d.failed.join(", "))}</b>` : "all downloaded"}${d.stale && d.stale.length ? ` · <b style="color:var(--amber)">old: ${esc(d.stale.join(", "))}</b>` : ""}</div>
+    <div class="sub2">Last problem: ${e ? `${esc(e.where)}: ${esc(e.error)} (${tET(e.at)})` : "none recorded"}</div>
+    <div class="sub2 muted" style="font-size:12px">A run that crashes publishes nothing, so the age of the published data is the main health signal.
+      GitHub also emails you about failed workflow runs, and your phone warns when a scheduled call doesn't arrive.</div>`;
+}
+
 // ---- countdowns tick without re-rendering
 function tick() {
   const now = Date.now();
+  staleCheck();
   document.querySelectorAll("[data-cd]").forEach(el => el.textContent = dur(new Date(el.dataset.cd) - now));
   document.querySelectorAll("[data-pg]").forEach(el => { const [a, b] = el.dataset.pg.split("|").map(x => new Date(x));
     el.style.width = Math.min(100, Math.max(0, (now - a) / (b - a) * 100)) + "%"; });

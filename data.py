@@ -139,6 +139,14 @@ def price_at(ticker: str, when: dt.datetime, side: str = "after") -> tuple[float
     return float(sub["Close"].iloc[-1]), sub.index[-1].to_pydatetime()
 
 
+def bar_count(ticker: str, start: dt.datetime, end: dt.datetime) -> int | None:
+    """How many 15-minute bars exist in [start, end): used to spot holiday / early-close / gappy sessions."""
+    h = history(ticker, "1mo", "15m", ttl=300)
+    if h is None or h.empty:
+        return None
+    return int(((h.index >= start) & (h.index < end)).sum())
+
+
 def move_since(ticker: str, start: dt.datetime) -> float | None:
     """Percent move from the first bar at/after `start` to the latest bar."""
     h = history(ticker, "5d", "15m", ttl=120)

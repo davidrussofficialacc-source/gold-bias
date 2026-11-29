@@ -8,7 +8,9 @@ import threading
 from contextlib import contextmanager
 from pathlib import Path
 
-from data import ET, now_et, price_at
+from data import ET, bar_count, now_et, price_at
+
+THIN_SESSION = 0.7     # fewer than 70% of the expected 15-minute bars: holiday, early close or data gap
 
 DB = Path(__file__).parent / "data" / "gold_bias.db"
 _lock = threading.Lock()
@@ -316,7 +318,13 @@ def grade_pending() -> int:
         result = outcome(lean, move)
         _set(r["id"], ref[0], fin[0], move, result)
         graded += 1
-        p["grade"] = {"version": GRADING["version"], "flat_band": GRADING["flat_band"],
+        coverage = None
+        if r["kind"] != "sunday":
+            n_bars = bar_count("GC=F", ref[1], end)
+            expected = (end - ref[1]).total_seconds() / 900
+            coverage = round(n_bars / expected, 3) if n_bars is not None and expected > 0 else None
+        p["grade"] = {"bar_coverage": coverage, "thin": coverage is not None and coverage < THIN_SESSION,
+                      "version": GRADING["version"], "flat_band": GRADING["flat_band"],
                       "neutral_band": GRADING["neutral_band"], "graded_at": now.isoformat(),
                       "ref_price": ref[0], "ref_time": ref[1].isoformat(), "end_price": fin[0],
                       "end_time": fin[1].isoformat(), "move": move, "result": result,
@@ -332,7 +340,9 @@ def grade_pending() -> int:
                     f" Moved {abs(rng['moved']):.0f} points, beyond the expected ±{rng['half']:.0f}.")
         add_alert(f"result:{r['id']}", "result",
                   f"{LABELS.get(r['kind'], r['kind'])} call: {result.upper()} {move * 100:+.2f}%",
-                  f"Called {lean} for {r['day']}. Gold {ref[0]:,.1f} → {fin[0]:,.1f}.{size}")
+                  f"Called {lean} for {r['day']}. Gold {ref[0]:,.1f} → {fin[0]:,.1f}.{size}"
+                  + (" Thin session (holiday, early close or data gap): treat this result with care."
+                     if p["grade"]["thin"] else ""))
     return graded
 
 

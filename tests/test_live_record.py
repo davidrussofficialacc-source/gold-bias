@@ -33,11 +33,12 @@ class TempDB(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self._db, store.DB = store.DB, Path(self.tmp.name) / "t.db"
-        self._price_at = store.price_at
+        self._price_at, self._bars = store.price_at, store.bar_count
+        store.bar_count = lambda *a: None                # no network in tests
         store.init()
 
     def tearDown(self):
-        store.DB, store.price_at = self._db, self._price_at
+        store.DB, store.price_at, store.bar_count = self._db, self._price_at, self._bars
         self.tmp.cleanup()
 
     def record(self, created, lean="bullish", score=0.3, kind="ny", day=dt.date(2026, 12, 1), trigger="schedule"):

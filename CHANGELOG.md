@@ -1,5 +1,23 @@
 # Changelog
 
+## 2026-11-29 — Audit step 4: data quality and pipeline status
+
+Findings D1–D3, P1 and P2 in AUDIT_REPORT.md.
+
+- **`quality.py`: every call records `payload.inputs`.**
+  - It lists which of the model's inputs were missing, stale or on a fallback (e.g. the TIP ETF instead of Treasury real yields), each input's data age, and the share of the model's weight that was usable.
+  - Stale limits while gold trades: 1.5 h for gold, silver and S&P futures; 3 h for the dollar. Day-only markets, and anything outside trading hours, get 100 h.
+  - Before, a failed input was silently dropped and the score re-weighted.
+- **Calls with incomplete data are labelled** in the app ("⚠ Made with incomplete data: missing VIX…"), in the notification and in the AI write-up.
+- **A call is refused when there isn't enough to go on:** no fresh gold price, or under 50% of the model's weight usable. The scheduled run alerts "call failed" and retries on the next run (15 min). A manual run publishes the failure as an alert instead of crashing.
+  - **Behaviour change:** before, such calls were made from whatever was left.
+- **Expected range:** flags a volatility index (GVZ) more than 4 days old (`vol_stale`, `gvz_date`).
+- **Grading:** records `bar_coverage` (15-minute bars present vs expected) and flags `thin` sessions under 70%, e.g. holidays, early closes or data gaps. They're still graded, and the result alert says so.
+- **Pipeline status (`state.pipeline`, kept in `data/pipeline.json`):** last attempt, last finished run and its duration, last AI pass, last call made, the last error and where it happened, and which market downloads failed or are old this run.
+  - The Record tab has a new System status card.
+  - The page shows a banner when the published data is older than 45 minutes (7 h on Saturdays), so an old call never looks current.
+- **Tests:** `tests/test_quality.py`, 12 tests. **56 Python tests in total**; they pass with the network blocked.
+
 ## 2026-11-29 — Audit step 3: one session definition, chronology tests
 
 Finding S3 and the M6 leakage checks in AUDIT_REPORT.md.

@@ -112,7 +112,7 @@ What stands out:
 3. **Live vs backtest trend vote:** live compares the current price with the moving averages; the backtest uses the prior close.
 4. **News factor:** carries a small hand-set weight and is untested (no free headline history).
 5. **Holidays:** shortened sessions are not excluded.
-6. **Missing inputs:** factors are dropped silently and the score re-normalises (AUDIT_REPORT D1); being fixed in a later step.
+6. **Missing inputs** are still dropped and the score re-weighted over the rest, as in the backtest. Since step 4 this is recorded per call (`payload.inputs`) and shown; a call is refused below 50% of the model's weight. The backtest has no equivalent of missing live data.
 
 ## 9. Model-change policy
 

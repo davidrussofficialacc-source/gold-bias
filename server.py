@@ -26,6 +26,7 @@ from fastapi.staticfiles import StaticFiles
 import ai  # noqa: E402
 import data  # noqa: E402
 import engine  # noqa: E402
+import quality  # noqa: E402
 import ranges  # noqa: E402
 import store  # noqa: E402
 from data import ET, now_et  # noqa: E402
@@ -175,6 +176,14 @@ def make_call(kind: str, day: dt.date, replace: bool = False, trigger: str = "sc
         if nv:
             votes.append(nv)
         votes = engine.apply_profile(votes, kind, now)
+        # Which of the model's inputs actually made it, and how old their data is. Too little: no call (the
+        # caller logs it, alerts, and the next run retries) rather than a call built on a fraction of its inputs.
+        inputs = quality.assess(engine.PROFILES[engine.profile_for(kind, now)], votes, snap, now,
+                                engine.current_session(now).get("open", False))
+        inputs["text"] = quality.describe(inputs)
+        if inputs["status"] == "insufficient":
+            raise quality.InsufficientData(f"not enough fresh data for the {kind} call "
+                                           f"({quality.describe(inputs) or 'too few inputs'})")
         combined = engine.rate(engine.combine(votes), kind, now, day=day)
         evs = relevant_events(data.calendar(), start, end)
         pos = data.positioning()
@@ -205,7 +214,10 @@ def make_call(kind: str, day: dt.date, replace: bool = False, trigger: str = "sc
                     "atm_iv": (levels or {}).get("atm_iv"), "expected_move": (levels or {}).get("expected_move")}
         payload = {"combined": combined, "votes": votes, "writeup": writeup, "levels": levels,
                    "events": evs, "news_themes": news.get("themes"), "news_source": news.get("source"),
-                   "gold_at_call": snap.get("gold", {}).get("last"), "research": research, "range": rng}
+                   "gold_at_call": snap.get("gold", {}).get("last"), "research": research, "range": rng,
+                   "inputs": inputs}
+        if inputs["status"] == "degraded":
+            extra += f"\nData note: {quality.describe(inputs)}. The call was made from the remaining inputs."
         if writeup["source"] == "template" and not AI_INLINE:
             payload.update(writeup_pending=True, writeup_extra=extra)
         model = {"version": engine.MODEL_VERSION, "fingerprint": engine.model_fingerprint(),
@@ -221,6 +233,27 @@ def make_call(kind: str, day: dt.date, replace: bool = False, trigger: str = "sc
 
 
 AI_INLINE = True        # local server: AI inline. cloud_run sets False so calls publish without waiting.
+
+# Pipeline status, published with the state (cloud_run keeps it in data/pipeline.json between runs). A run
+# that crashes publishes nothing, so the app also judges health by how old the published data is.
+PIPE: dict = {}
+
+
+def pipeline_error(where: str, err: Exception | str):
+    PIPE["last_error"] = {"at": now_et().isoformat(), "where": where, "error": str(err)[:200]}
+
+
+def data_health(snap: dict) -> dict:
+    """Which market inputs failed to download, or are old, at this run (quality.py rules)."""
+    now, open_ = now_et(), engine.current_session().get("open", False)
+    out = {"failed": [], "stale": []}
+    for k in ("gold", "silver", "dxy", "tnx", "vix", "tip", "es"):
+        st, age = quality.source_status(snap, k, now, open_)
+        if st == "missing":
+            out["failed"].append(k)
+        elif st == "stale":
+            out["stale"].append(f"{k} ({age} h)")
+    return out
 
 
 def finish_writeups(refresh_news: bool = False) -> int:
@@ -255,6 +288,9 @@ def call_alert(c: dict):
     hm = lambda iso: dt.datetime.fromisoformat(iso).strftime("%H:%M")
     rng = c["payload"].get("range")
     size = f" · range ±{rng['half']:.0f} ({rng['lo']:,.0f}–{rng['hi']:,.0f})" if rng else ""
+    q = c["payload"].get("inputs") or {}
+    if q.get("status") == "degraded":
+        size += f" · ⚠ {quality.describe(q)}"
     store.add_alert(f"call:{c['id']}", "call", f"{store.LABELS.get(c['kind'], c['kind'])} call: {comb['lean'].upper()}",
                     f"{body} · {hm(c['start'])} to {hm(c['end'])} ET{size}")
 
@@ -276,6 +312,7 @@ def ensure(kind: str, day: dt.date, due: dt.datetime | None = None):
         make_call(kind, day, replace=early, trigger="catch-up" if late else "schedule")
     except Exception as e:
         _fail[key] = time.time()
+        pipeline_error(f"{kind} call", e)
         log(f"{kind} call for {day} failed:\n{traceback.format_exc(limit=3)}")
         store.add_alert(f"failed:{kind}:{day}", "problem", f"{store.LABELS.get(kind, kind)} call failed",
                         f"Couldn't make the {day} call: {str(e)[:120] or type(e).__name__}. It will keep retrying.")
@@ -375,6 +412,7 @@ def tick():
     try:
         range_alerts(now)
     except Exception as e:                      # a data hiccup must never break the run
+        pipeline_error("range check", e)
         log(f"range check failed: {e}")
 
 
@@ -465,6 +503,7 @@ def state():
         "live_vs_tested": store.live_vs_tested(engine.MODEL_STATS),
         "research": store.research_status(),
         "ranges_live": store.range_stats(),
+        "pipeline": dict(PIPE, data=data_health(snap)),
         "alerts": store.alerts(),
         "ai": ai.status(),
         "log": log_lines[-12:],

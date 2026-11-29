@@ -25,6 +25,7 @@ EVENT_WIDEN = 1.5
 BIG_EVENTS = ("CPI", "Non-Farm", "Federal Funds Rate", "FOMC Statement")
 
 TARGET = 0.70          # share of sessions that should close inside the range
+VOL_STALE_DAYS = 4     # GVZ older than this (calendar days; a weekend + holiday is 3-4) is flagged as stale
 WINDOW = 60            # recent sessions used to fit k
 HOURS = {k: sessions.hours(k) for k in ("ny", "overnight", "asia")}    # from sessions.py: 9, 14, 8
 MIN_BARS = {k: sessions.SPECS[k].min_bars for k in HOURS}
@@ -101,10 +102,14 @@ def session_range(kind: str, price: float | None, model_stats: dict | None = Non
     if kind not in HOURS or not price:
         return None
     try:
-        gvz = float(_gvz_daily().iloc[-1])
+        g = _gvz_daily()
+        gvz, gvz_date = float(g.iloc[-1]), g.index[-1].date()
         k, n = live_k(kind)
     except Exception:
         return None
+    import data
+    gvz_age_days = (data.now_et().date() - gvz_date).days
+    vol_stale = gvz_age_days > VOL_STALE_DAYS           # GVZ prints every US trading day
     tested = ((model_stats or {}).get("ranges") or {}).get(kind) or {}
     if k is None:
         k = tested.get("k_now")
@@ -115,7 +120,7 @@ def session_range(kind: str, price: float | None, model_stats: dict | None = Non
     return {"half": round(half, 1), "pct": round(half / price * 100, 2), "center": round(price, 1),
             "lo": round(price - half, 1), "hi": round(price + half, 1), "gvz": round(gvz, 1),
             "k": round(k, 3), "fitted_on": n, "target": TARGET, "tested_coverage": tested.get("coverage"),
-            "widened_for": big[:3] or None}
+            "widened_for": big[:3] or None, "gvz_date": gvz_date.isoformat(), "vol_stale": vol_stale}
 
 
 def describe(r: dict) -> str:
@@ -124,4 +129,5 @@ def describe(r: dict) -> str:
             f"been about 45% bigger." if r.get("widened_for") else "")
     return (f"Expected range: about ±{r['half']:.0f} points ({r['pct']:.2f}%), roughly {r['lo']:,.0f} to {r['hi']:,.0f} "
             f"from {r['center']:,.0f}. Sized from gold's volatility index (GVZ {r['gvz']:.1f}); in testing the "
-            f"session closed inside a range like this {cov} of the time. It's about size, not direction.{wide}")
+            f"session closed inside a range like this {cov} of the time. It's about size, not direction.{wide}"
+            + (f" Note: the volatility index is from {r['gvz_date']}, older than usual." if r.get("vol_stale") else ""))

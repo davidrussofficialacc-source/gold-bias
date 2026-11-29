@@ -11,6 +11,7 @@ from __future__ import annotations
 import argparse
 import io
 import json
+import os
 import shutil
 import sys
 import tarfile
@@ -70,12 +71,17 @@ def main():
         with tarfile.open(fileobj=io.BytesIO(raw), mode="r:gz") as t:
             t.extractall(ROOT, filter="data")
         print("restored previous data")
-    news_file, log_file = DATA / "news_cache.json", DATA / "log.json"
+    news_file, log_file, pipe_file = DATA / "news_cache.json", DATA / "log.json", DATA / "pipeline.json"
     if news_file.exists():
         c = json.loads(news_file.read_text())
         ai._news_cache["news"] = (c["t"], c["news"])
     if log_file.exists():
         server.log_lines[:] = json.loads(log_file.read_text())[-100:]
+    if pipe_file.exists():
+        server.PIPE.update(json.loads(pipe_file.read_text()))
+    started = data.now_et()
+    server.PIPE.update(last_attempt_at=started.isoformat(), run_id=os.environ.get("GITHUB_RUN_ID"),
+                       task=a.task, phase=a.phase)
     store.init()
 
     # 2. work
@@ -91,12 +97,24 @@ def main():
             server.log(f"news refreshed by {r.get('provider') or r.get('source')}")
             data._cache.pop("live", None)
         else:
-            server.make_call(a.task, server.target_day(a.task), replace=True, trigger="manual")
+            try:
+                server.make_call(a.task, server.target_day(a.task), replace=True, trigger="manual")
+            except Exception as e:                       # e.g. quality.InsufficientData: tell the app, still publish
+                server.pipeline_error(f"{a.task} run", e)
+                server.log(f"{a.task} run failed: {e}")
+                store.add_alert(f"failed:manual:{a.task}:{started:%Y-%m-%dT%H:%M}", "problem",
+                                f"{store.LABELS.get(a.task, a.task)} run failed", str(e)[:160])
             store.grade_pending()
     if a.phase == "ai":
         if not server.finish_writeups(refresh_news=a.task == "news"):
             print("nothing for the AI phase to add")
             return
+    done = data.now_et()
+    server.PIPE["last_run_ok_at" if a.phase != "ai" else "last_ai_at"] = done.isoformat()
+    server.PIPE["last_run_seconds"] = round((done - started).total_seconds(), 1)
+    calls = [c for c in (store.latest(k) for k in ("ny", "overnight", "asia", "sunday")) if c]
+    if calls:
+        server.PIPE["last_call_created_at"] = max(c["created"] for c in calls)
     st = server.state()
     try:
         st["pine"] = server.pine()
@@ -110,6 +128,7 @@ def main():
     if hit:
         news_file.write_text(json.dumps({"t": hit[0], "news": hit[1]}, default=str))
     log_file.write_text(json.dumps(server.log_lines[-100:]))
+    pipe_file.write_text(json.dumps(server.PIPE))
 
     # 3. publish
     out = Path(a.out)
