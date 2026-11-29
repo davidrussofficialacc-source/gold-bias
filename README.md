@@ -48,7 +48,7 @@ The AI then writes the explanation, but it can't change the call, so the track r
 
 **Signing key backup:** `python backup_key.py backup` writes `D:\gold-bias-backup\gold-bias-keys.backup` (the Android signing key plus `.env`, encrypted with `APP_PASSWORD`). Keep a copy off this PC; `python backup_key.py restore <file>` puts it back.
 
-**Options levels** (call wall, put wall, gamma flip, max pain, expected move) come from free, delayed GLD options, scaled to GC prices. They're a rough map, not real-time COMEX options data. "Copy TradingView levels script" puts a Pine script on your clipboard that draws them.
+**Options levels** (call wall, put wall, gamma flip, max pain, expected move) come from free, delayed GLD options, scaled to GC prices. They're a rough map, not real-time COMEX options data. "Copy TradingView levels script" puts a Pine script on your clipboard that draws them (on GC1!, MGC1! or spot XAUUSD, which it shifts automatically), along with session shading, each session's opening price and flat zone, and the current calls.
 
 ## Data sources (all free)
 

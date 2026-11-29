@@ -1,5 +1,17 @@
 # Changelog
 
+## 2026-11-30 — TradingView script: spot charts, sessions, calls
+
+- **Works on spot gold (XAUUSD) and any gold contract.** The levels are gold futures prices. The script now measures the chart's own price at the moment the levels were made (on 15-minute bars, whatever the chart's timeframe) and shifts every level by the gap, e.g. about −$20 on XAUUSD. Inputs → Chart can turn this Off or set a Manual shift. A chart that isn't gold shows a warning instead of misplaced lines.
+- **Sessions, worked out by TradingView itself** (so they keep updating after the levels go stale):
+  - shading for New York (08:00–17:00 ET), Asia (18:00–02:00) and the rest of the overnight session;
+  - each session's opening price, which is the price calls are graded from;
+  - the ±0.1% flat zone around it.
+  - Shown on 1- to 60-minute charts.
+- **Calls in the corner box:** each current call with its lean, conviction and in-sample backtest record, exactly as in the app. While a session is live, the box also shows how this chart has moved since the session's reference price ("so far +0.21%: going its way"). After the session ends it says "ended", and the app's grade remains the official result. Sunday-gap calls show no "so far" because the market is shut.
+- **Honest styling:** untested levels (walls, flip, max pain, options expected move) are dashed; the tested session range is solid. Each label shows the level's distance from the current price.
+- **Tests:** 5 more script tests (`tests/test_levels.py`). Checked in TradingView's live Pine checker, which flagged a planted error and nothing else.
+
 ## 2026-11-30 — Notes backup, export, your own price alerts; public logs
 
 - **Notes backup (`usernotes.py`):** each cloud run copies the encrypted notes blob unchanged to `notes.enc` (published next to the other encrypted files). If the worker's copy is missing, the last backup is put back automatically. The status is shown in System status.

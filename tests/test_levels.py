@@ -82,9 +82,10 @@ class PineScript(unittest.TestCase):
         self.assertTrue(s.startswith("//@version=6"))
         for var, sw in (("callW", "showWalls"), ("putW", "showWalls"), ("flip", "showFlip"), ("pain", "showPain"),
                         ("emHi", "showEM"), ("rngHi", "showRange"), ("rngLo", "showRange")):
-            self.assertIn(f"plot({sw} ? {var} : na", s)                 # price tag follows the switch
-            self.assertIn(f"if barstate.islast and {sw} and na({var}Ln)", s)   # line only when switched on
-            self.assertIn(f'"{dict(callW="Call wall", putW="Put wall", flip="Gamma flip", pain="Max pain", emHi="EM high", rngHi="New York range high", rngLo="New York range low")[var]} " + str.tostring({var}', s)
+            self.assertIn(f"plot({sw} and showLv ? {var}S : na", s)     # price tag follows the switch
+            self.assertIn(f"if barstate.islast and {sw} and showLv\n    if na({var}Ln)", s)   # line only when on
+            self.assertIn(f"{var}S = {var} + shift", s)                 # every level follows the chart shift
+            self.assertIn(f'"{dict(callW="Call wall", putW="Put wall", flip="Gamma flip", pain="Max pain", emHi="EM high", rngHi="New York range high", rngLo="New York range low")[var]} " + str.tostring({var}S', s)
         # no half-working Style checkboxes: every plot is editable=false, so Inputs -> Show is the only switch
         plots = [ln for ln in s.splitlines() if ln.startswith("plot(")]
         self.assertTrue(plots and all("editable=false" in ln for ln in plots))
@@ -112,6 +113,59 @@ class PineScript(unittest.TestCase):
         s = self.script()
         self.assertNotIn("showRange", s)
         self.assertIn('input.float(3699.4, "Call wall"', s)
+
+    def test_untested_levels_dashed_tested_range_solid(self):
+        s = self.script(("New York", {"hi": 3715.2, "lo": 3634.0}))
+        line_of = lambda var: next(ln for ln in s.splitlines() if f"{var}Ln := line.new(" in ln)
+        for var in ("callW", "putW", "flip", "pain", "emHi"):
+            self.assertIn("style=line.style_dashed", line_of(var))
+        for var in ("rngHi", "rngLo"):
+            self.assertIn("style=line.style_solid", line_of(var))
+        self.assertIn('" (" + pctFrom(callWS) + ")"', s)                # distance from price on the label
+
+    def test_shift_to_spot_charts(self):
+        s = self.script()
+        self.assertIn("REF = 3674.6", s)                                # the app's futures price at generation
+        self.assertIn('refPx = request.security(syminfo.tickerid, "15", priceAt(gen))', s)
+        self.assertIn('shift = basis == "Off" ? 0.0 : basis == "Manual" ? manualShift : na(refPx) ? 0.0 : refPx - REF', s)
+        self.assertIn("this chart isn't gold", s)                       # warning instead of misplaced lines
+
+    def test_sessions_from_the_chart(self):
+        s = self.script()
+        self.assertIn('"0800-1700:1234567", "America/New_York"', s)     # NY as in sessions.py
+        self.assertIn('"1800-0800:1234567", "America/New_York"', s)     # overnight
+        self.assertIn('"1800-0200:1234567", "America/New_York"', s)     # Asia
+        self.assertIn("open * 1.001", s)                                # flat band = grading rule v1
+        self.assertEqual(server.store.GRADING["flat_band"], 0.001)
+
+    def test_calls_in_corner_box(self):
+        mk = lambda kind, lean, s, e: {"kind": kind, "label": server.store.LABELS[kind], "lean": lean,
+                                       "text": 'low conviction · backtest 58% in-sample', "start": s, "end": e, "ref": s}
+        t = lambda d, h: dt.datetime(2026, 11, d, h, tzinfo=ET)
+        calls = [mk("sunday", "bullish", t(27, 17), t(29, 19)), mk("ny", "bearish", t(30, 8), t(30, 17))]
+        s = server.pine_script(self.LV, dt.datetime(2026, 11, 29, 9, 45, tzinfo=ET), None, calls)
+        self.assertIn(f"c1S = {int(t(30, 8).timestamp() * 1000)}", s)
+        self.assertIn('callRow("New York", "BEARISH ↘", -1, "low conviction · backtest 58% in-sample", c1S, c1E, c1o, c1l, true)', s)
+        self.assertIn('c0o, c0l, false)', s)                            # Sunday gap: no "so far" (market shut)
+        self.assertIn("table.new(position.top_right, 1, 4)", s)          # age + 2 calls + warning row
+
+    def test_pine_calls_window(self):
+        now = dt.datetime(2026, 11, 30, 9, 0, tzinfo=ET)
+        rows = {"ny": {"start": "2026-11-30T08:00:00-05:00", "end": "2026-11-30T17:00:00-05:00", "lean": "bullish",
+                       "created": "2026-11-30T07:36:00-05:00", "payload": {"meta": {"official": True}}},
+                "asia": {"start": "2026-11-29T18:00:00-05:00", "end": "2026-11-30T02:00:00-05:00", "lean": "neutral",
+                         "created": "2026-11-29T17:31:00-05:00", "payload": {}},
+                "sunday": {"start": "2026-11-20T17:00:00-05:00", "end": "2026-11-22T19:00:00-05:00", "lean": "bearish",
+                           "created": "2026-11-22T17:16:00-05:00", "payload": {}}}
+        orig = server.store.latest
+        server.store.latest = lambda k: rows.get(k)
+        try:
+            got = server.pine_calls(now)
+        finally:
+            server.store.latest = orig
+        self.assertEqual([c["kind"] for c in got], ["asia", "ny"])     # last week's Sunday gap dropped (>12 h)
+        self.assertEqual(got[1]["ref"].hour, 8)                         # graded from the 08:00 open
+        self.assertIn("factors roughly cancel out", got[0]["text"])
 
     def test_balanced_blocks(self):
         s = self.script(("Asia", {"hi": 1.0, "lo": 0.5}))

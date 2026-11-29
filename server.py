@@ -813,7 +813,8 @@ def pine():
     lv = data.gold_levels()
     if lv.get("error"):
         raise HTTPException(503, lv["error"])
-    return pine_script(lv, now_et(), focus_range())
+    now = now_et()
+    return pine_script(lv, now, focus_range(), pine_calls(now))
 
 
 def focus_range() -> tuple[str, dict] | None:
@@ -829,42 +830,85 @@ def focus_range() -> tuple[str, dict] | None:
     return (store.LABELS[best[1]["kind"]], best[1]["payload"]["range"]) if best else None
 
 
+def pine_calls(now: dt.datetime) -> list[dict]:
+    """The calls the TradingView corner box shows: the latest of each kind, unless its session ended more than
+    12 hours ago. Only what the call already says (lean, conviction, backtest record); nothing new."""
+    out = []
+    for k in ("ny", "overnight", "asia", "sunday"):
+        c = store.latest(k)
+        if not c:
+            continue
+        start, end = dt.datetime.fromisoformat(c["start"]), dt.datetime.fromisoformat(c["end"])
+        if end <= now - dt.timedelta(hours=12):
+            continue
+        comb = c["payload"].get("combined") or {"lean": c["lean"]}
+        label, record = brief.conviction(comb, engine.MODEL_STATS)
+        meta = c["payload"].get("meta") or {}
+        note = (" · preview, remade at " + dt.datetime.fromisoformat(meta["due"]).strftime("%H:%M") + " ET"
+                if meta.get("official") is False and meta.get("due") else
+                " · delayed" if meta.get("delayed") else "")
+        out.append({"kind": k, "label": store.LABELS.get(k, k), "lean": c["lean"],
+                    "text": f"{label} · {record}{note}", "start": start, "end": end,
+                    # grading rule v1: from the later of session start and call time (Sunday: from Friday's close)
+                    "ref": start if k == "sunday" else max(start, dt.datetime.fromisoformat(c["created"]))})
+    return sorted(out, key=lambda x: x["start"])
+
+
 PINE_COLORS = {"call": "color.teal", "put": "color.red", "flip": "color.orange", "pain": "color.gray",
                "em": "color.new(color.blue, 30)", "rng": "color.new(color.yellow, 10)"}
 
 
-def pine_script(lv: dict, now: dt.datetime, rng: tuple[str, dict] | None = None) -> str:
+def _pine_str(s: str) -> str:
+    return '"' + s.replace("\\", "\\\\").replace('"', "'") + '"'
+
+
+def _ms(t: dt.datetime) -> int:
+    return int(t.timestamp() * 1000)
+
+
+def pine_script(lv: dict, now: dt.datetime, rng: tuple[str, dict] | None = None,
+                calls: list[dict] | None = None) -> str:
     """TradingView Pine v6 script with the app's levels.
 
-    Each group has one on/off switch that controls its line, its right-edge label and its price-scale tag
-    together (TradingView's own Style checkboxes don't reach labels, which is why labels used to linger).
-    Lines start when the levels were made, rather than being painted across past bars as if they existed then,
-    and labels are re-placed on every new bar so they stay at the right edge. The levels are fixed numbers:
-    TradingView scripts can't fetch outside data, so the corner box turns red after 24 h as a reminder to
-    copy a fresh script from the app."""
+    - One on/off switch per group (Inputs -> Show) controls its line, right-edge label and price-scale tag
+      together (TradingView's own Style checkboxes don't reach lines or labels).
+    - Lines start when the levels were made, rather than being painted across past bars as if they existed then.
+    - The levels are gold futures prices. On any other gold chart (spot XAUUSD, another contract) the script
+      measures the chart's price at the moment the levels were made, on 15-minute bars, and shifts every level by
+      the gap. A chart that isn't gold at all gets a warning instead of misplaced lines.
+    - Untested levels (walls, flip, max pain, options expected move) are dashed; the tested session range is solid.
+    - Session shading, each session's opening price (what calls are graded from) and the +-0.1% flat zone are
+      worked out by TradingView from the chart itself, so they keep updating after the levels go stale.
+    - The corner box shows the app's current calls and how the chart has moved since each session's open.
+    The levels are fixed numbers: TradingView scripts can't fetch outside data, so the corner box turns red after
+    24 h as a reminder to copy a fresh script from the app."""
     stamp = now.strftime("%Y-%m-%d %H:%M ET")
     em, spot = lv.get("expected_move") or 0, lv["gc_spot"]
-    # (variable, name shown, value, colour, group switch)
-    levels = [("callW", "Call wall", lv.get("call_wall"), "call", "showWalls"),
-              ("putW", "Put wall", lv.get("put_wall"), "put", "showWalls"),
-              ("flip", "Gamma flip", lv.get("gamma_flip"), "flip", "showFlip"),
-              ("pain", "Max pain", lv.get("max_pain"), "pain", "showPain"),
-              ("emHi", "EM high", round(spot + em, 1) if em else None, "em", "showEM"),
-              ("emLo", "EM low", round(spot - em, 1) if em else None, "em", "showEM")]
+    calls = calls or []
+    # (variable, name shown, value, colour, group switch, tested)
+    levels = [("callW", "Call wall", lv.get("call_wall"), "call", "showWalls", False),
+              ("putW", "Put wall", lv.get("put_wall"), "put", "showWalls", False),
+              ("flip", "Gamma flip", lv.get("gamma_flip"), "flip", "showFlip", False),
+              ("pain", "Max pain", lv.get("max_pain"), "pain", "showPain", False),
+              ("emHi", "EM high", round(spot + em, 1) if em else None, "em", "showEM", False),
+              ("emLo", "EM low", round(spot - em, 1) if em else None, "em", "showEM", False)]
     if rng:
         name, r = rng
-        levels += [("rngHi", f"{name} range high", r["hi"], "rng", "showRange"),
-                   ("rngLo", f"{name} range low", r["lo"], "rng", "showRange")]
+        levels += [("rngHi", f"{name} range high", r["hi"], "rng", "showRange", True),
+                   ("rngLo", f"{name} range low", r["lo"], "rng", "showRange", True)]
     levels = [x for x in levels if x[2]]
     out = [
         "//@version=6",
         f"// Gold Bias levels, generated {stamp}. Walls, flip, max pain and expected move (EM) come from delayed GLD",
-        "// options converted to gold futures prices; they are untested (the app is testing them). The session range is",
-        "// the app's tested expected range (about 7 in 10 sessions closed inside it in testing). Use on GC1! or MGC1!.",
-        "// Fixed numbers: they do not update. Copy a fresh script from the app each day.",
-        'indicator("Gold Bias levels", overlay=true, max_lines_count=20, max_labels_count=20)',
+        "// options converted to gold futures prices; they are untested (the app is testing them) and drawn dashed.",
+        "// The session range is the app's tested expected range (about 7 in 10 sessions closed inside it in testing).",
+        "// Works on GC1!, MGC1! and spot gold (XAUUSD): levels are shifted by the gap between the chart and gold",
+        "// futures when they were made. Fixed numbers: they do not update. Copy a fresh script from the app each day.",
+        "// Sessions (shading, opening price, flat zone) are worked out from the chart and keep updating.",
+        'indicator("Gold Bias levels", overlay=true, max_lines_count=40, max_labels_count=20, max_boxes_count=12)',
         "",
         f'gen = timestamp("America/New_York", {now.year}, {now.month}, {now.day}, {now.hour}, {now.minute})',
+        f"REF = {spot}    // the app's gold futures price when the levels were made",
         'showWalls = input.bool(true, "Call / put walls", group="Show")',
         'showFlip = input.bool(true, "Gamma flip", group="Show")',
         'showPain = input.bool(true, "Max pain", group="Show")',
@@ -872,29 +916,61 @@ def pine_script(lv: dict, now: dt.datetime, rng: tuple[str, dict] | None = None)
     ]
     if rng:
         out.append('showRange = input.bool(true, "Session range (tested)", group="Show")')
-    out += ['showText = input.bool(true, "Labels at the right edge", group="Show")',
-            'showInfo = input.bool(true, "Age box", group="Show")', "",
-            '// To hide a level: indicator settings -> Inputs -> "Show". (Style tab checkboxes can\'t reach lines.)',
-            # Lines start at the first bar at/after the time the levels were made. (Anchoring them to that time
-            # directly failed when it fell in a market closure: both ends landed on one point, drawn vertically.)
-            "var int genBar = na",
-            "if na(genBar) and time >= gen",
-            "    genBar := bar_index",
-            "startBar = na(genBar) ? bar_index : genBar", ""]
+    out += [
+        'showSess = input.bool(true, "Sessions: shading, opening price, flat zone", group="Show")',
+        'showText = input.bool(true, "Labels at the right edge", group="Show")',
+        'showInfo = input.bool(true, "Corner box (age, calls)", group="Show")',
+        'basis = input.string("Auto", "Match this chart\'s price", options=["Auto", "Off", "Manual"], group="Chart", '
+        'tooltip="The levels are gold futures prices. Auto measures the gap between this chart and gold futures when '
+        'the levels were made (spot gold such as XAUUSD is usually some tens of dollars below futures) and shifts every '
+        'level by it. Off: no shift. Manual: use the number below.")',
+        'manualShift = input.float(0.0, "Manual shift (added to every level)", group="Chart")',
+        "",
+        '// To hide something: indicator settings -> Inputs -> "Show". (Style tab checkboxes can\'t reach lines.)',
+        "",
+        "// Price of this chart when the levels were made, measured on 15-minute bars whatever the chart's timeframe",
+        "// (inside a bar: interpolated; during a market closure: the last price before it).",
+        "priceAt(int t) =>",
+        "    var float p = na",
+        "    if time <= t",
+        "        p := na(time_close) or t >= time_close ? close : open + (close - open) * (t - time) / (time_close - time)",
+        "    p",
+        'refPx = request.security(syminfo.tickerid, "15", priceAt(gen))',
+        "isGold = na(refPx) ? math.abs(close / REF - 1) < 0.1 : math.abs(refPx / REF - 1) < 0.1",
+        'shift = basis == "Off" ? 0.0 : basis == "Manual" ? manualShift : na(refPx) ? 0.0 : refPx - REF',
+        'showLv = isGold or basis != "Auto"',
+        "",
+        # Lines start at the first bar at/after the time the levels were made. (Anchoring them to that time
+        # directly failed when it fell in a market closure: both ends landed on one point, drawn vertically.)
+        "var int genBar = na",
+        "if na(genBar) and time >= gen",
+        "    genBar := bar_index",
+        "startBar = na(genBar) ? bar_index : genBar",
+        "",
+        "pctFrom(float lvl) =>",
+        "    d = (lvl - close) / close * 100",
+        '    (d >= 0 ? "+" : "") + str.tostring(d, "0.0") + "%"',
+        ""]
     color_of = {}
-    for var, name, value, col, sw in levels:
+    for var, name, value, col, sw, tested in levels:
         c = PINE_COLORS[col]
         c = c if c.startswith("color.new") else f"color.new({c}, 0)"
         color_of[var] = c
+        style = "line.style_solid" if tested else "line.style_dashed"
         out += [
-            f'{var} = input.float({value}, "{name}", group="Levels (from the app)")',
+            f'{var} = input.float({value}, "{name}", group="Levels (from the app, gold futures prices)")',
+            f"{var}S = {var} + shift",
             f"var line {var}Ln = na",
             # editable=false: keep it out of the Style tab, whose checkbox would hide only this price tag and
             # not the line or label (drawings it can't reach). Inputs -> Show is the one switch for all three.
-            f'plot({sw} ? {var} : na, "{name}", {c}, display=display.price_scale, editable=false)',
-            f"if barstate.islast and {sw} and na({var}Ln)",
-            f"    {var}Ln := line.new(startBar, {var}, startBar + 1, {var}, xloc=xloc.bar_index, extend=extend.right, "
-            f"color={c}, width=2)",
+            f'plot({sw} and showLv ? {var}S : na, "{name}", {c}, display=display.price_scale, editable=false)',
+            f"if barstate.islast and {sw} and showLv",
+            f"    if na({var}Ln)",
+            f"        {var}Ln := line.new(startBar, {var}S, startBar + 1, {var}S, xloc=xloc.bar_index, "
+            f"extend=extend.right, color={c}, width=2, style={style})",
+            "    else",
+            f"        line.set_y1({var}Ln, {var}S)",
+            f"        line.set_y2({var}Ln, {var}S)",
             ""]
     # Labels: levels within ~0.3% of each other share one stacked label, so their text doesn't overprint.
     tol = spot * 0.003
@@ -906,27 +982,106 @@ def pine_script(lv: dict, now: dt.datetime, rng: tuple[str, dict] | None = None)
             clusters.append([lvl])
     for i, cl in enumerate(clusters):
         tc = color_of[cl[0][0]] if len(cl) == 1 else "color.new(color.white, 15)"
-        y = cl[0][0] if len(cl) == 1 else "(" + " + ".join(x[0] for x in cl) + f") / {len(cl)}"
+        y = f"{cl[0][0]}S" if len(cl) == 1 else "(" + " + ".join(f"{x[0]}S" for x in cl) + f") / {len(cl)}"
         out += [f"var label lb{i} = na",
                 "if barstate.islast",
                 f"    label.delete(lb{i})",
                 f'    t{i} = ""']
-        for var, name, value, col, sw in cl:
+        for var, name, value, col, sw, tested in cl:
             out += [f"    if {sw}",
-                    f'        t{i} += (t{i} == "" ? "" : "\\n") + "{name} " + str.tostring({var}, "#.0")']
-        out += [f'    if showText and t{i} != ""',
+                    f'        t{i} += (t{i} == "" ? "" : "\\n") + "{name} " + str.tostring({var}S, "#.0") + '
+                    f'" (" + pctFrom({var}S) + ")"']
+        out += [f'    if showText and showLv and t{i} != ""',
                 f"        lb{i} := label.new(bar_index + 2, {y}, t{i}, style=label.style_label_left, "
                 f"color=color.new(color.black, 100), textcolor={tc}, size=size.small)",
                 ""]
+
+    # Sessions, worked out from the chart (ET clock times, as in sessions.py). Only on charts whose bars line up
+    # with whole hours (1 to 60 minutes, dividing an hour), so a bar starts exactly at 08:00 and 18:00.
     out += [
-        "var table info = table.new(position.top_right, 1, 1)",
+        "canSess = showSess and timeframe.isintraday and timeframe.in_seconds() <= 3600 and "
+        "3600 % timeframe.in_seconds() == 0",
+        'inNY = not na(time(timeframe.period, "0800-1700:1234567", "America/New_York"))',
+        'inON = not na(time(timeframe.period, "1800-0800:1234567", "America/New_York"))',
+        'inAsia = not na(time(timeframe.period, "1800-0200:1234567", "America/New_York"))',
+        "bgcolor(canSess and inNY ? color.new(color.blue, 93) : canSess and inAsia ? color.new(color.purple, 93) : "
+        "canSess and inON ? color.new(color.gray, 94) : na, editable=false)",
+        "// Each session's opening price (what the app grades calls from) and the +-0.1% flat zone around it:",
+        "// a directional call that ends inside the zone counts as flat, neither right nor wrong.",
+        "var line sLn = na",
+        "var box sBx = na",
+        "if canSess",
+        "    if (inNY and not inNY[1]) or (inON and not inON[1])",
+        '        nm = inNY ? "NY open " : "Overnight / Asia open "',
+        "        sLn := line.new(bar_index, open, bar_index, open, color=color.new(color.white, 40), width=1, "
+        "style=line.style_dotted)",
+        "        sBx := box.new(bar_index, open * 1.001, bar_index, open * 0.999, border_color=color.new(color.gray, 100), "
+        'bgcolor=color.new(color.gray, 82), text=nm + str.tostring(open, "#.0") + " · flat zone ±0.1%", '
+        "text_size=size.tiny, text_color=color.new(color.gray, 20), text_halign=text.align_left, "
+        "text_valign=text.align_top)",
+        "    else if (inNY or inON) and not na(sLn)",
+        "        line.set_x2(sLn, bar_index)",
+        "        box.set_right(sBx, bar_index)",
+        ""]
+
+    # The corner box: age and shift, then the app's calls with how this chart has moved since each session's
+    # reference price (grading rule v1: open of the first bar at/after the later of session start and call time).
+    out += [
+        "// Chart move from a session's reference price to its end (or to now while it is live), on 15-minute bars.",
+        "moveSince(int ref, int stop) =>",
+        "    var float o = na",
+        "    var float l = na",
+        "    if time >= ref and time < stop",
+        "        if na(o)",
+        "            o := open",
+        "        l := close",
+        "    [o, l]",
+        "",
+        "callRow(string name, string lean, int dir, string rec, int s, int e, float o, float l, bool track) =>",
+        "    m = na(o) or na(l) ? na : (l - o) / o * 100",
+        '    mt = na(m) ? "" : (m >= 0 ? "+" : "") + str.tostring(m, "0.00") + "%"',
+        '    string status = "live"',
+        "    if timenow < s",
+        '        status := "starts " + str.format_time(s, "EEE HH:mm", "America/New_York") + " ET"',
+        "    else if timenow >= e",
+        '        status := track and mt != "" ? "ended, " + mt + " on this chart (the app grades it)" : "ended"',
+        '    else if track and mt != ""',
+        '        v = dir == 0 ? (math.abs(m) < 0.4 ? "inside ±0.4%" : "outside ±0.4%") : math.abs(m) < 0.1 ? "flat" : '
+        '(m > 0) == (dir > 0) ? "going its way" : "going against it"',
+        '        status := "so far " + mt + ": " + v',
+        '    txt = name + ": " + lean + " · " + rec + " · " + status',
+        "    col = timenow >= e ? color.new(color.gray, 20) : dir > 0 ? color.teal : dir < 0 ? color.red : color.silver",
+        "    [txt, col]",
+        ""]
+    arrows = {"bullish": "BULLISH ↗", "bearish": "BEARISH ↘", "neutral": "NEUTRAL →"}
+    for i, c in enumerate(calls):
+        out += [f"c{i}S = {_ms(c['start'])}    // {c['label']} session {c['start']:%a %H:%M} ET",
+                f"c{i}E = {_ms(c['end'])}    // ends {c['end']:%a %H:%M} ET",
+                f'[c{i}o, c{i}l] = request.security(syminfo.tickerid, "15", moveSince({_ms(c["ref"])}, c{i}E))']
+    rows = 2 + len(calls)
+    out += [
+        "",
+        f"var table info = table.new(position.top_right, 1, {rows})",
         "if barstate.islast and showInfo",
         "    hrs = (timenow - gen) / 3600000.0",
         "    stale = hrs > 24",
+        '    sh = basis == "Off" or math.abs(shift) < 0.5 ? "" : " · levels shifted " + (shift > 0 ? "+" : "") + '
+        'str.tostring(shift, "0.0") + " to this chart"',
         '    txt = stale ? "Gold Bias levels are " + str.tostring(math.round(hrs / 24, 1)) + " days old: copy a fresh script" '
-        f': "Gold Bias levels from {stamp}"',
-        "    table.cell(info, 0, 0, txt, text_color=color.white, text_size=size.small, "
-        "bgcolor=stale ? color.new(color.red, 20) : color.new(color.gray, 70))",
+        f': "Gold Bias levels from {stamp}" + sh',
+        "    table.cell(info, 0, 0, txt, text_color=color.white, text_size=size.small, text_halign=text.align_left, "
+        "bgcolor=stale ? color.new(color.red, 20) : color.new(color.gray, 70))"]
+    for i, c in enumerate(calls):
+        d = {"bullish": 1, "bearish": -1}.get(c["lean"], 0)
+        out += [f"    [r{i}, k{i}] = callRow({_pine_str(c['label'])}, {_pine_str(arrows.get(c['lean'], c['lean']))}, {d}, "
+                f"{_pine_str(c['text'])}, c{i}S, c{i}E, c{i}o, c{i}l, {'false' if c['kind'] == 'sunday' else 'true'})",
+                f"    table.cell(info, 0, {i + 1}, r{i}, text_color={'k' + str(i)}, text_size=size.small, "
+                "text_halign=text.align_left, bgcolor=color.new(color.black, 40))"]
+    out += [
+        "    if not showLv",
+        f'        table.cell(info, 0, {rows - 1}, "These levels are gold prices and this chart isn\'t gold: use GC1!, '
+        'MGC1! or XAUUSD (or set Inputs -> Chart to Manual)", text_color=color.white, text_size=size.small, '
+        "text_halign=text.align_left, bgcolor=color.new(color.red, 20))",
         ""]
     return "\n".join(out)
 
