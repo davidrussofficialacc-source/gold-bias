@@ -1,0 +1,24 @@
+package app.goldbias;
+
+import android.content.BroadcastReceiver;
+import android.content.Context;
+import android.content.Intent;
+
+/** Fires just after a scheduled call time; checks, and retries a few times if the call isn't out yet. */
+public class AlarmReceiver extends BroadcastReceiver {
+    @Override
+    public void onReceive(Context context, Intent intent) {
+        final Context ctx = context.getApplicationContext();
+        final int attempt = intent.getIntExtra("attempt", 0);
+        final PendingResult done = goAsync();
+        new Thread(() -> {
+            try {
+                boolean found = Checker.check(ctx);
+                if (!found && attempt < Schedule.MAX_RETRIES) Schedule.retry(ctx, attempt + 1);
+                else Schedule.nextAlarm(ctx);
+            } finally {
+                done.finish();
+            }
+        }).start();
+    }
+}
