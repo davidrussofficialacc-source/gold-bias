@@ -172,6 +172,26 @@
   .watch { margin: 0 0 16px; padding: 0; list-style: none; display: grid; gap: 6px; }
   .watch li { font-size: 13px; color: var(--muted); padding-left: 18px; position: relative; }
   .watch li::before { content: ""; position: absolute; left: 3px; top: 8px; width: 6px; height: 6px; border-radius: 2px; background: var(--gold); transform: rotate(45deg); }
+  .brief { margin: -2px 0 4px; padding-top: 14px; border-top: 3px solid var(--neu); border-radius: 4px; color: var(--text); }
+  .brief.bullish { border-top-color: var(--bull); } .brief.bearish { border-top-color: var(--bear); }
+  .bk { font-size: 11.5px; font-weight: 700; letter-spacing: 1.2px; text-transform: uppercase; color: var(--muted); }
+  .bmeta { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; justify-content: space-between; margin-top: 6px;
+    font-size: 12.5px; color: var(--dim); }
+  .blean { font-size: 38px; font-weight: 800; letter-spacing: -.5px; margin: 10px 0 8px; display: flex; align-items: center; gap: 10px; }
+  .blean span { font-size: 30px; }
+  .blean.bullish { color: var(--bull); } .blean.bearish { color: var(--bear); } .blean.neutral { color: var(--neu); }
+  .bconv { display: grid; gap: 3px; margin: 2px 0 8px; }
+  .bconv b { font-size: 14px; color: var(--text); }
+  .bconv span, .bcut { font-size: 12.5px; color: var(--muted); }
+  .bcut .amber { color: var(--amber); }
+  details.bsec { border: 1px solid var(--line2); border-radius: 12px; margin-top: 10px; padding: 0 12px; }
+  details.bsec summary { list-style: none; cursor: pointer; padding: 12px 0; font-weight: 600; font-size: 14px; display: flex; gap: 10px; align-items: baseline; }
+  details.bsec summary::-webkit-details-marker { display: none; }
+  details.bsec summary::after { content: "▾"; margin-left: auto; color: var(--dim); transition: transform .2s; }
+  details.bsec[open] summary::after { transform: rotate(180deg); }
+  details.bsec .bn { font-size: 11.5px; color: var(--dim); font-variant-numeric: tabular-nums; }
+  details.bsec .watch { margin-bottom: 12px; }
+  .brief #copybrief { margin-top: 12px; }
   details.drv { border-top: 1px solid var(--line); }
   details.drv summary { list-style: none; cursor: pointer; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 7px 10px;
     align-items: center; padding: 11px 0; }
@@ -674,6 +694,75 @@ function renderNext() {
       <div class="d">${esc(ev.title)}</div>` : `<div class="t">—</div><div class="d">Calendar posts at the weekend</div>`}</div>`;
 }
 
+// ---- Session brief: the call laid out as lean -> read -> conviction -> why / against / what would change it.
+// Everything comes from the call itself (votes, write-up, range, events, backtest record); nothing new is predicted.
+const BRIEF_TITLE = {ny: "New York session", overnight: "Overnight session", asia: "Asia session", sunday: "Sunday reopen"};
+const ARROW = {bullish: "↗", bearish: "↘", neutral: "→"};
+const fullET = iso => new Date(iso).toLocaleString("en-US", {timeZone: "America/New_York", weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit"});
+function briefOf(c) {
+  const p = c.payload, comb = p.combined, w = p.writeup || {}, lean = comb.lean, sgnL = lean === "bullish" ? 1 : lean === "bearish" ? -1 : 0;
+  const t = comb.tested, M = (S.model && S.model.models) || {}, mm = t ? M[t.model] : null;
+  const pc = x => Math.round(x * 100) + "%";
+  const ab = mm && mm.honest ? mm.honest.always_bullish_same : null;
+  let conv, note;
+  if (lean === "neutral") { conv = "No clear lean"; note = "The factors roughly cancel out, so no direction is called."; }
+  else if (t && t.subset === "sunday_evening") {
+    conv = "No tested edge";
+    note = `Sunday-evening calls like this were right ${pc(t.hit)} in the backtest (in-sample, ${t.n} sessions)${t.always_bullish != null ? `, vs ${pc(t.always_bullish)} for always bullish` : ""}.`;
+  } else if (!t || !comb.grade) {
+    conv = "Not rated"; note = "No backtest record is attached to this call (made before ratings were added, or untested).";
+  } else {
+    conv = comb.grade === "strong" ? "Higher conviction" : "Low conviction";
+    note = `${comb.grade[0].toUpperCase() + comb.grade.slice(1)} ${SHORT[t.model].toLowerCase()} calls were right ${pc(t.hit)} in the backtest (in-sample, ${t.n} calls)${ab != null ? `; always bullish got ${pc(ab)} on the same sessions` : ""}. A track record, not a probability.`;
+  }
+  const impact = v => Math.abs(v.value * v.weight);
+  const votes = [...p.votes].sort((a, b) => impact(b) - impact(a));
+  const pro = sgnL ? votes.filter(v => v.value * sgnL > 0.05) : votes.slice(0, 3);
+  const con = sgnL ? votes.filter(v => v.value * sgnL < -0.05) : [];
+  const r = p.range, m = p.meta || {};
+  const why = [
+    c.kind === "sunday" ? `Graded from Friday's 17:00 close to Sunday 19:00 ET, an hour after the reopen.`
+                        : `Graded ${hmET(c.start)}–${hmET(c.end)} ET, from the first price at the session start.`,
+    r ? `Expected move ±${fmt(r.half, 0)} (${fmt(r.lo, 0)}–${fmt(r.hi, 0)})${r.widened_for ? `, widened for ${r.widened_for.join(", ")}` : ""}. That's size, not direction.` : "",
+    (p.events || []).length ? `Scheduled US data inside the window: ${p.events.slice(0, 4).map(e => `${e.title} ${e.time.slice(11, 16)} (${e.impact})`).join("; ")}.` : "No major scheduled US data inside the window.",
+    ...pro.slice(0, 3).map(v => `${v.name}: ${v.reason}`)].filter(Boolean);
+  const against = con.length ? con.slice(0, 3).map(v => `${v.name}: ${v.reason}`)
+    : [sgnL ? "Nothing in the model argued the other way. The main risks are what it can't see: surprises in the data and the news." : "Votes split both ways; see all factors."];
+  const change = [...(w.watch || [])];
+  if (r && sgnL) change.push(`A move well beyond the expected range (${sgnL > 0 ? `below ${fmt(r.lo, 0)}` : `above ${fmt(r.hi, 0)}`}) would mean the session is going against the call harder than usual.`);
+  const q = p.inputs;
+  return {lean, conv, note, summary: w.summary || "", cutoff: m.created || c.created, why, against, change,
+          data: q ? (q.status === "ok" ? "All inputs present and fresh." : `Incomplete data: ${q.text}.`) : "",
+          flags: [m.official === false ? `Preview: remade at ${tET(m.due)}` : "", m.delayed ? "Delayed: made after the session started" : ""].filter(Boolean)};
+}
+function briefText(c) {
+  const b = briefOf(c), L = [];
+  L.push(`${BRIEF_TITLE[c.kind].toUpperCase()} BRIEF · GOLD (GC) · ${dayD(c.day)}`);
+  L.push(`${b.lean.toUpperCase()}: ${b.conv}`, b.note, "", b.summary, "", `Evidence cutoff: ${fullET(b.cutoff)} ET`);
+  if (b.flags.length) L.push(b.flags.join(" · "));
+  L.push("", "Why this window:", ...b.why.map(x => "- " + x), "", "Opposing case:", ...b.against.map(x => "- " + x));
+  if (b.change.length) L.push("", "What would change it:", ...b.change.map(x => "- " + x));
+  if (b.data) L.push("", b.data);
+  L.push("", "Bias only, not trading advice. Backtest rates are in-sample.");
+  return L.join("\n");
+}
+function renderBrief(c) {
+  const b = briefOf(c), st = callStatus(c), wp = c.payload.writeup_pending;
+  const sec = (n, title, items, open) => `<details class="bsec"${open ? " open" : ""}><summary><span class="bn">0${n}</span>${title}</summary>
+    <ul class="watch">${items.map(x => `<li>${esc(x)}</li>`).join("")}</ul></details>`;
+  return `<div class="brief ${b.lean}">
+    <div class="bk">${esc(BRIEF_TITLE[c.kind])} · Gold (GC)</div>
+    <div class="bmeta"><span>${dayD(c.day)} · ${c.kind === "sunday" ? "Fri 17:00 → Sun 19:00" : `${hmET(c.start)}–${hmET(c.end)}`} ET</span>
+      <span class="status ${st.cls}">${st.text}</span></div>
+    <div class="blean ${b.lean}"><span>${ARROW[b.lean]}</span>${b.lean[0].toUpperCase() + b.lean.slice(1)}</div>
+    <p class="summary">${wp ? `<span class="muted">${esc(b.summary)} (AI write-up on the way…)</span>` : esc(b.summary)}</p>
+    <div class="bconv"><b>${esc(b.conv)}</b><span>${esc(b.note)}</span></div>
+    <div class="bcut">Evidence cutoff ${fullET(b.cutoff)} ET${b.flags.length ? ` · <b class="amber">${esc(b.flags.join(" · "))}</b>` : ""}</div>
+    ${sec(1, "Why this window", b.why, false)}${sec(2, "Opposing case", b.against, false)}${b.change.length ? sec(3, "What would change it", b.change, false) : ""}
+    ${b.data ? `<div class="bcut" style="margin-top:10px">${esc(b.data)}</div>` : ""}
+    <button class="more" id="copybrief" type="button">Copy brief</button></div>`;
+}
+
 function renderDetail() {
   let votes, body = "";
   if (sel === "now") {
@@ -683,9 +772,7 @@ function renderDetail() {
     const c = S.calls[sel];
     if (!c) { $("detail").innerHTML = `<h2>The read</h2><p class="empty">No call yet.</p>`; return; }
     votes = c.payload.votes;
-    const w = c.payload.writeup;
-    body = `<p class="summary">${esc(w.summary)}</p>
-      ${w.watch?.length ? `<ul class="watch">${w.watch.map(x => `<li>${esc(x)}</li>`).join("")}</ul>` : ""}`;
+    body = renderBrief(c);
   }
   const max = Math.max(...votes.map(v => Math.abs(v.value * v.weight)), .01);
   const rows = [...votes].sort((a, b) => Math.abs(b.value * b.weight) - Math.abs(a.value * a.weight)).map(v => {
@@ -697,9 +784,16 @@ function renderDetail() {
       </summary><div class="dwhy">${esc(v.reason)}</div></details>`;
   }).join("");
   const wp = sel !== "now" && S.calls[sel].payload.writeup_pending;
-  $("detail").innerHTML = `<h2>${sel === "now" ? "What's driving it" : "The read"} <span class="r">${sel === "now" ? "" :
-      wp ? "AI write-up on the way…" : "by " + esc(S.calls[sel].payload.writeup.source)}</span></h2>${body}
-    <h2 style="margin-top:6px">Factors <span class="r">tap for why</span></h2>${rows}`;
+  $("detail").innerHTML = `<h2>${sel === "now" ? "What's driving it" : "Brief"} <span class="r" title="${sel === "now" ? "" : esc(S.calls[sel].payload.writeup.source)}">${sel === "now" ? "" :
+      wp ? "AI write-up on the way…" : S.calls[sel].payload.writeup.source === "template" ? "quick write-up" : "AI write-up"}</span></h2>${body}
+    <h2 style="margin-top:14px">${sel === "now" ? "Factors" : "04 · All factors"} <span class="r">tap for why</span></h2>${rows}`;
+  const cb = $("copybrief");
+  if (cb) cb.onclick = async () => {
+    const text = briefText(S.calls[sel]);
+    try { await navigator.clipboard.writeText(text); toast("Brief copied"); }
+    catch { const ta = document.createElement("textarea"); ta.value = text; document.body.appendChild(ta); ta.select();
+            try { document.execCommand("copy"); toast("Brief copied"); } catch { toast("Couldn't copy"); } ta.remove(); }
+  };
   requestAnimationFrame(() => requestAnimationFrame(() => document.querySelectorAll(".dbar > i").forEach(i => {
     i.style.left = i.dataset.l + "%"; i.style.width = i.dataset.w + "%"; })));
 }
