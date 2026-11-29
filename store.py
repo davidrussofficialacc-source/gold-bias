@@ -233,10 +233,12 @@ def briefs(limit: int = 120) -> list[dict]:
     with _conn() as c:
         rows = [_row(r) for r in c.execute("""SELECT id, kind, day, created, start, "end", lean, score, ref_price,
                     end_price, move, result, payload FROM calls ORDER BY start DESC LIMIT ?""", (limit,))]
+    import sessions
     out = []
     for r in rows:
         p = r.pop("payload")
-        if (p.get("meta") or {}).get("official") is False or r["result"] == "unofficial":
+        due = sessions.due_time(r["kind"], dt.date.fromisoformat(r["day"]))
+        if r["result"] == "unofficial" or not _is_official(dict(r, payload=p), due):   # same rule as grading
             continue
         w = p.get("writeup") or {}
         r["payload"] = {k: p[k] for k in BRIEF_KEEP if k in p}

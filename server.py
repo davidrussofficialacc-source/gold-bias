@@ -378,7 +378,7 @@ def upcoming_calls(now: dt.datetime, n: int = 6) -> list[dict]:
 QUIET_KIND = {"ny": "ny", "overnight": "evening", "asia": "evening", "sunday": "sunday"}
 
 
-def quiet_slots(now: dt.datetime, days: int = 21) -> list[str]:
+def quiet_slots(now: dt.datetime, days: int = 35) -> list[str]:
     """'YYYY-MM-DD|ny' / '|evening' / '|sunday' slots where weekday rules would expect a call but a holiday means
     none comes. The phone reads this so its missing-call watchdog stays quiet on holidays."""
     out = []
