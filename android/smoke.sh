@@ -16,11 +16,11 @@ adb shell screencap -p /sdcard/launch.png && adb pull /sdcard/launch.png smoke/l
 adb shell pidof $PKG > /dev/null || { echo "FAIL: app is not running after launch"; fail=1; }
 
 # Background job and alarm are scheduled
-adb shell dumpsys jobscheduler | grep -q "$PKG" && echo "ok: periodic job scheduled" || { echo "FAIL: no job"; fail=1; }
+adb shell dumpsys jobscheduler $PKG | grep -q "CheckJob" && echo "ok: periodic job scheduled" || { echo "FAIL: no job"; fail=1; }
 adb shell dumpsys alarm | grep -q "$PKG" && echo "ok: call-time alarm set" || { echo "FAIL: no alarm"; fail=1; }
 
 # Run the background check now
-adb shell cmd jobscheduler run -f $PKG 1 || true
+adb shell cmd jobscheduler run -f $PKG 1 && echo "ok: background check ran" || { echo "FAIL: job did not run"; fail=1; }
 sleep 10
 
 # Reboot path: re-schedules without crashing

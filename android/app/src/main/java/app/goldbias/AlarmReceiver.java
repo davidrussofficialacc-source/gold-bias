@@ -16,6 +16,8 @@ public class AlarmReceiver extends BroadcastReceiver {
                 boolean found = Checker.check(ctx);
                 if (!found && attempt < Schedule.MAX_RETRIES) Schedule.retry(ctx, attempt + 1);
                 else Schedule.nextAlarm(ctx);
+            } catch (RuntimeException e) {
+                android.util.Log.w(Checker.TAG, "alarm check failed: " + e);
             } finally {
                 done.finish();
             }

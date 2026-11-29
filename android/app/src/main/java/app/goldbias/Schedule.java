@@ -8,6 +8,7 @@ import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.os.Build;
+import android.util.Log;
 
 import java.time.DayOfWeek;
 import java.time.LocalTime;
@@ -29,9 +30,10 @@ public final class Schedule {
     static final long RETRY_MS = 3 * 60 * 1000L;
     static final int PERIODIC_JOB = 1;
 
+    /** Never lets a scheduling problem crash the app; each part is set up independently. */
     static void all(Context ctx) {
-        periodic(ctx);
-        nextAlarm(ctx);
+        try { periodic(ctx); } catch (RuntimeException e) { Log.w(Checker.TAG, "periodic check not scheduled: " + e); }
+        try { nextAlarm(ctx); } catch (RuntimeException e) { Log.w(Checker.TAG, "call-time alarm not set: " + e); }
     }
 
     static void periodic(Context ctx) {
