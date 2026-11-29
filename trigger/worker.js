@@ -44,7 +44,7 @@ async function dispatch(env, task = "auto") {
 // sig = HMAC-SHA256(key = RUN_KEY, message = `${task}|${ts}`). RUN_KEY (a worker secret) is
 // SHA-256("gold-bias-run:" + app password), which the phone computes from the password it already
 // holds. The password itself is never sent or stored here; signatures expire after 5 minutes.
-const TASKS = ["auto", "ny", "overnight", "sunday", "news"];
+const TASKS = ["auto", "ny", "overnight", "asia", "sunday", "news"];
 const ORIGIN = "https://davidrussofficialacc-source.github.io";
 const enc = new TextEncoder();
 const hex = buf => [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, "0")).join("");

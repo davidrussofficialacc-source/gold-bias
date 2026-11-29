@@ -78,7 +78,7 @@ def history(limit: int = 40) -> list[dict]:
 def stats() -> dict:
     out = {}
     with _conn() as c:
-        for kind in ("ny", "overnight", "sunday", "all"):
+        for kind in ("ny", "overnight", "asia", "sunday", "all"):
             q = "SELECT result, COUNT(*) n FROM calls WHERE result IN ('win','loss','flat')"
             args: tuple = ()
             if kind != "all":

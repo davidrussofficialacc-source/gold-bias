@@ -209,8 +209,8 @@
   .more { width: 100%; padding: 10px; border-radius: 12px; border: 1px dashed var(--line2); background: none; color: var(--muted); cursor: pointer; }
 
   /* ---- record ---- */
-  .rings { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; text-align: center; }
-  .ring svg { width: 72px; height: 72px; display: block; margin: 0 auto 4px; }
+  .rings { display: grid; grid-template-columns: repeat(auto-fit, minmax(58px, 1fr)); gap: 6px; text-align: center; }
+  .ring svg { width: 100%; max-width: 72px; height: auto; display: block; margin: 0 auto 4px; }
   .ring .arc { transition: stroke-dashoffset 1.2s var(--ease); }
   .ring .n { font-size: 11.5px; color: var(--muted); font-weight: 600; }
   .ring .w { font-size: 11px; color: var(--dim); }
@@ -355,8 +355,9 @@
         <div class="actions">
           <button class="btn gold" data-run="ny">Run NY call</button>
           <button class="btn gold" data-run="overnight">Run overnight call</button>
+          <button class="btn gold" data-run="asia">Run Asia call</button>
           <button class="btn" data-run="sunday">Run Sunday gap</button>
-          <button class="btn" id="refnews">Refresh news (AI)</button>
+          <button class="btn" id="refnews" style="grid-column:1/-1">Refresh news (AI)</button>
         </div>
         <button class="btn" id="pine" style="width:100%;margin-top:10px">Copy TradingView levels script</button>
         <span class="pill" id="aistat">—</span>
@@ -396,8 +397,8 @@ const sgn = (x, d = 2) => (x >= 0 ? "+" : "") + Number(x).toFixed(d);
 const tET = iso => iso ? new Date(iso).toLocaleString("en-US", {timeZone: "America/New_York", weekday: "short", hour: "numeric", minute: "2-digit"}) : "";
 const hmET = iso => new Date(iso).toLocaleString("en-US", {timeZone: "America/New_York", hour: "numeric", minute: "2-digit"});
 const dayD = d => new Date(d + "T12:00:00Z").toLocaleDateString("en-US", {timeZone: "UTC", weekday: "short", month: "short", day: "numeric"});
-const LABEL = {ny: "New York session", overnight: "Overnight · Asia + London", sunday: "Sunday reopen gap", now: "Live read"};
-const SHORT = {ny: "New York", overnight: "Overnight", sunday: "Sunday gap", now: "Live now"};
+const LABEL = {ny: "New York session", overnight: "Overnight · Asia + London", asia: "Asia session · 18:00–02:00 ET", sunday: "Sunday reopen gap", now: "Live read"};
+const SHORT = {ny: "New York", overnight: "Overnight", asia: "Asia", sunday: "Sunday gap", now: "Live now"};
 const COLOR = {bullish: "var(--bull)", bearish: "var(--bear)", neutral: "var(--neu)"};
 const MOOD = {bullish: "rgba(52,196,139,.16)", bearish: "rgba(240,96,90,.15)", neutral: "rgba(227,179,65,.10)"};
 let S = null, sel = localStorage.getItem("sel") || null, firstPaint = true, lastAngle = 0, shownPx = null, newsAll = false;
@@ -424,7 +425,7 @@ function nextCall() {
     const p = etParts(new Date(now.getTime() + i * 864e5)), wd = p.wd;
     if (wd === "Sun") slots.push(["sunday", etDate(p.y, p.m, p.d, 10, 0)], ["sunday", etDate(p.y, p.m, p.d, 17, 15)]);
     if (["Mon", "Tue", "Wed", "Thu", "Fri"].includes(wd)) slots.push(["ny", etDate(p.y, p.m, p.d, 7, 45)]);
-    if (["Sun", "Mon", "Tue", "Wed", "Thu"].includes(wd)) slots.push(["overnight", etDate(p.y, p.m, p.d, 17, 30)]);
+    if (["Sun", "Mon", "Tue", "Wed", "Thu"].includes(wd)) slots.push(["overnight", etDate(p.y, p.m, p.d, 17, 30)]);   // + Asia, same time
   }
   return slots.filter(s => s[1] > now).sort((a, b) => a[1] - b[1])[0];
 }
@@ -449,7 +450,8 @@ function defaultSel() {
   const n = S.session.name;
   if (n === "Weekend") return S.calls.sunday ? "sunday" : S.calls.ny ? "ny" : "now";
   if (n === "New York") return S.calls.ny ? "ny" : "now";
-  if (n === "Asia" || n === "London") return S.calls.overnight ? "overnight" : "now";
+  if (n === "Asia") return S.calls.asia ? "asia" : S.calls.overnight ? "overnight" : "now";
+  if (n === "London") return S.calls.overnight ? "overnight" : "now";
   return "now";
 }
 function combOf(k) { return k === "now" ? S.live.combined : S.calls[k]?.payload.combined; }
@@ -486,7 +488,7 @@ function tweenPx(to) {
 
 // ---- Today
 function renderCalls() {
-  const kinds = ["ny", "overnight", "now"];
+  const kinds = ["ny", "overnight", "asia", "now"];
   if (S.calls.sunday || S.session.name === "Weekend") kinds.unshift("sunday");
   if (!sel || (sel !== "now" && !S.calls[sel])) sel = defaultSel();
   $("calls").innerHTML = kinds.map(k => {
@@ -579,7 +581,7 @@ function renderNext() {
   const ev = up.find(e => e.impact === "High") || up[0];
   $("next").innerHTML = `
     <div class="nx"><div class="k">Next call</div><div class="t num" data-cd="${nc[1].toISOString()}">${dur(nc[1] - new Date())}</div>
-      <div class="d">${SHORT[nc[0]]} · ${tET(nc[1].toISOString())}</div></div>
+      <div class="d">${nc[0] === "overnight" ? "Overnight + Asia" : SHORT[nc[0]]} · ${tET(nc[1].toISOString())}</div></div>
     <div class="nx"><div class="k">Next data</div>${ev ? `<div class="t num" data-cd="${ev.time}">${dur(new Date(ev.time) - new Date())}</div>
       <div class="d">${esc(ev.title)}</div>` : `<div class="t">—</div><div class="d">Calendar posts at the weekend</div>`}</div>`;
 }
@@ -703,8 +705,8 @@ function ring(s, name) {
     <div class="n">${name}</div><div class="w">${s.win}W · ${s.loss}L${s.flat ? " · " + s.flat + "F" : ""}</div></div>`;
 }
 function renderHistory() {
-  const st = S.stats, lab = {all: "All", ny: "New York", overnight: "Overnight", sunday: "Sunday"};
-  $("stats").innerHTML = Object.entries(lab).map(([k, n]) => ring(st[k], n)).join("");
+  const st = S.stats, lab = {all: "All", ny: "New York", overnight: "Overnight", asia: "Asia", sunday: "Sunday"};
+  $("stats").innerHTML = Object.entries(lab).filter(([k]) => st[k]).map(([k, n]) => ring(st[k], n)).join("");
   requestAnimationFrame(() => requestAnimationFrame(() => document.querySelectorAll(".ring .arc").forEach(a => a.style.strokeDashoffset = a.dataset.off)));
   const graded = S.history.filter(h => h.result).slice(0, 30).reverse();
   $("streak").innerHTML = graded.map(h => `<i class="${h.result.replace(" ", "")}" title="${esc(SHORT[h.kind])} ${esc(h.day)}: ${esc(h.result)}"></i>`).join("")
@@ -726,7 +728,7 @@ function renderAccuracy() {
   const my = d => new Date(d + "T12:00:00Z").toLocaleDateString("en-US", {timeZone: "UTC", month: "short", year: "numeric"});
   $("accsrc").textContent = `${my(S.model.tested_from)} → ${my(S.model.tested_to)}`;
   const p = x => x == null ? "—" : Math.round(x * 100) + "%";
-  $("acc").innerHTML = ["overnight", "ny", "sunday"].filter(k => M[k]).map(k => {
+  $("acc").innerHTML = ["overnight", "asia", "ny", "sunday"].filter(k => M[k]).map(k => {
     const m = M[k], ab = m.always_bullish, gs = m.gap_size, pl = m.proxy_long;
     return `<div class="accrow"><div class="t">${SHORT[k]} calls</div><div class="big">${p(m.all.hit)}</div>
       <div class="accbar"><i style="width:${m.all.hit * 100}%"></i><u style="left:${ab * 100}%" title="always bullish"></u></div>

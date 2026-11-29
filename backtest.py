@@ -10,7 +10,7 @@ Tests two things:
   C. Overnight: votes from day t's close -> gold from 18:00 to 08:00 ET (same 2 years).
 B and C compare the original hand-set weights with the app's current weights (engine.PROFILES).
 
-  D. The app's current NY / overnight / Sunday models, strong vs weak calls -> model_stats.json (shown in the app).
+  D. The app's current NY / overnight / Asia / Sunday models, strong vs weak calls -> model_stats.json (shown in the app).
   E. Sunday reopen gap: ~15 years of weekends (daily proxy) plus the exact graded window (2 years hourly).
 
 Not testable here: the news vote (no free headline history) and the options pin (no options history).
@@ -193,8 +193,9 @@ def ny_session_dataset(daily: pd.DataFrame):
     return snaps, extra, pd.Series(rets)
 
 
-def overnight_dataset(daily: pd.DataFrame):
-    """Votes from day t's close -> gold from 18:00 ET day t to 08:00 the next morning."""
+def overnight_dataset(daily: pd.DataFrame, hours: int = 14, min_bars: int = 8):
+    """Votes from day t's close -> gold from 18:00 ET day t for `hours` hours
+    (14 = the overnight call, to 08:00; 8 = the Asia call, to 02:00)."""
     h = yf.Ticker("GC=F").history(period="730d", interval="1h", auto_adjust=False).dropna(subset=["Close"])
     h.index = h.index.tz_convert(ET)
     snap_map = dict(snaps_from_daily(daily))
@@ -204,8 +205,8 @@ def overnight_dataset(daily: pd.DataFrame):
         if d < first:
             continue
         st = pd.Timestamp(d.date(), tz=ET) + pd.Timedelta(hours=18)
-        seg = h[(h.index >= st) & (h.index < st + pd.Timedelta(hours=14))]
-        if len(seg) < 8:
+        seg = h[(h.index >= st) & (h.index < st + pd.Timedelta(hours=hours))]
+        if len(seg) < min_bars:
             continue
         rets[d] = float(seg["Close"].iloc[-1]) / float(seg["Open"].iloc[0]) - 1
         sn.append((d, snap_map[d]))
@@ -324,7 +325,7 @@ def sunday_section(daily: pd.DataFrame) -> dict:
                                                          / (L["gap"].abs() >= FLAT).sum()), 4)}}
 
 
-def model_stats(V2, r2, V3, r3, sunday=None):
+def model_stats(V2, r2, V3, r3, sunday=None, asia=None):
     """Score the app's current NY and overnight weights (engine.PROFILES) on each half of the hourly data
     and overall, split into strong (|score| >= engine.STRONG) and weak calls. Writes model_stats.json,
     which the app shows next to every call. Untestable votes (news, live session move) are left out."""
@@ -334,7 +335,8 @@ def model_stats(V2, r2, V3, r3, sunday=None):
                      "chosen because it beat 'always bullish' in both halves. News is not included (no history).",
            "strong_threshold": engine.STRONG, "models": {}}
     print("\nD. THE APP'S CURRENT MODELS (engine.PROFILES)")
-    runs = [("ny", V2, r2), ("overnight", V3, r3)] + ([("sunday", sunday["V"], sunday["r"])] if sunday else [])
+    runs = ([("ny", V2, r2), ("overnight", V3, r3)] + ([("asia",) + asia] if asia else [])
+            + ([("sunday", sunday["V"], sunday["r"])] if sunday else []))
     for kind, V, r in runs:
         w = {k: v for k, v in engine.PROFILES[kind].items() if v and k in V.columns}
         s = score(V, w)
@@ -443,7 +445,9 @@ def main():
     print(f"  always bullish overnight: hit {pct(((r3 > 0) & m).sum() / m.sum())}, avg {r3.mean() * 100:+.3f}% per session")
     fs2 = {"ny": fs2, "overnight": fs3}
 
-    model_stats(V2, r2, V3, r3, sunday_section(daily))
+    s4, r4 = overnight_dataset(daily, hours=8, min_bars=5)          # Asia: 18:00 -> 02:00 ET
+    V4 = vote_matrix(s4).loc[r4.index]
+    model_stats(V2, r2, V3, r3, sunday_section(daily), (V4, r4))
 
     OUT.parent.mkdir(exist_ok=True)
     OUT.write_text(json.dumps({"results": res, "fitted_weights": fit_w, "current_weights": CURRENT,

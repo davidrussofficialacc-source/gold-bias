@@ -134,7 +134,8 @@ def log(msg: str):
 # ---------------------------------------------------------------- making calls
 
 def window_for(kind: str, day: dt.date):
-    return {"ny": engine.ny_window, "overnight": engine.overnight_window, "sunday": engine.sunday_window}[kind](day)
+    return {"ny": engine.ny_window, "overnight": engine.overnight_window, "asia": engine.asia_window,
+            "sunday": engine.sunday_window}[kind](day)
 
 
 def relevant_events(events: list[dict], start: dt.datetime, end: dt.datetime) -> list[dict]:
@@ -222,10 +223,13 @@ def tick():
         ensure("ny", d, at(d, 7, 35))
     if wd in (6, 0, 1, 2, 3) and t >= dt.time(17, 30):
         ensure("overnight", d, at(d, 17, 30))
+        ensure("asia", d, at(d, 17, 30))
     if wd < 5 and t < dt.time(8):
         prev = d - dt.timedelta(days=1)
         if prev.weekday() in (6, 0, 1, 2, 3):
             ensure("overnight", prev, at(prev, 17, 30))
+            if t < dt.time(2):                       # catch-up only while the Asia window is still open
+                ensure("asia", prev, at(prev, 17, 30))
     # Sunday gap: a 10:00 preview, remade at 17:15 when the gold tokens have priced most of the weekend.
     if wd == 6 and dt.time(10) <= t < dt.time(18):
         ensure("sunday", d, at(d, 17, 15))
@@ -299,7 +303,7 @@ def state():
         "session": sess,
         "markets": {k: v for k, v in snap.items() if "last" in v},
         "series": data.intraday_series(),
-        "calls": {k: store.latest(k) for k in ("ny", "overnight", "sunday")},
+        "calls": {k: store.latest(k) for k in ("ny", "overnight", "asia", "sunday")},
         "live": live_read(),
         "levels": data.gold_levels(),
         "positioning": data.positioning(),
@@ -322,8 +326,8 @@ def target_day(kind: str) -> dt.date:
             d += dt.timedelta(days=7 - now.weekday())     # weekend -> next Monday
         elif now.time() >= dt.time(17):
             d += dt.timedelta(days=3 if now.weekday() == 4 else 1)
-    elif kind == "overnight":
-        if now.time() < dt.time(8) and now.weekday() < 5:
+    elif kind in ("overnight", "asia"):
+        if now.time() < dt.time(2 if kind == "asia" else 8) and now.weekday() < 5:
             d -= dt.timedelta(days=1)
         if d.weekday() in (4, 5):
             d += dt.timedelta(days=6 - d.weekday())        # Fri/Sat evening -> Sunday evening
@@ -334,7 +338,7 @@ def target_day(kind: str) -> dt.date:
 
 @app.post("/api/run/{kind}")
 def run(kind: str):
-    if kind not in ("ny", "overnight", "sunday"):
+    if kind not in ("ny", "overnight", "asia", "sunday"):
         raise HTTPException(404)
     day = target_day(kind)
     call = make_call(kind, day, replace=True)

@@ -22,7 +22,7 @@ DATA = ROOT / "data"
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--task", default="auto", choices=["auto", "ny", "overnight", "sunday", "news"])
+    ap.add_argument("--task", default="auto", choices=["auto", "ny", "overnight", "asia", "sunday", "news"])
     ap.add_argument("--prev", default="site", help="folder holding the last published site (may be missing)")
     ap.add_argument("--out", default="publish", help="folder to write the new site into")
     ap.add_argument("--repo", default="", help="owner/name, for the Run-on-GitHub fallback")

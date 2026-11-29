@@ -340,6 +340,7 @@ WRITEUP_SCHEMA = {
 KIND_LABEL = {
     "ny": "the New York session (08:20-17:00 ET)",
     "overnight": "the overnight Asia and London sessions (18:00-08:00 ET)",
+    "asia": "the Asia session only (18:00-02:00 ET)",
     "sunday": "the Sunday-evening reopen gap (versus Friday's close)",
 }
 

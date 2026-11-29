@@ -10,7 +10,7 @@ import org.json.JSONObject;
 public final class Calls {
     private Calls() {}
 
-    public static final String[] KINDS = {"ny", "overnight", "sunday"};
+    public static final String[] KINDS = {"ny", "overnight", "asia", "sunday"};
 
     public static final class Call {
         public final int id;
@@ -30,6 +30,7 @@ public final class Calls {
             switch (kind) {
                 case "ny": return "New York call";
                 case "overnight": return "Overnight call";
+                case "asia": return "Asia call";
                 case "sunday": return "Sunday gap call";
                 default: return "Gold call";
             }
@@ -39,9 +40,9 @@ public final class Calls {
             return label() + ": " + lean.toUpperCase(Locale.US);
         }
 
-        /** e.g. "42% confidence · 18:00 to 08:00 ET" */
+        /** e.g. "72% right in testing · 18:00 to 08:00 ET" (confidence = the call's tested hit rate) */
         public String body() {
-            String s = Math.round(confidence * 100) + "% confidence";
+            String s = Math.round(confidence * 100) + "% right in testing";
             String a = hhmm(start), b = hhmm(end);
             if (!a.isEmpty() && !b.isEmpty()) s += " · " + a + " to " + b + " ET";
             return s;

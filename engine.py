@@ -133,6 +133,11 @@ PROFILES = {
     "overnight": {"dxy": -1.0, "rates": -1.0, "real": -1.0, "drift": 1.0, "news": 0.5, "session": 1.0,
                   "gold_day": 0, "vix": 0, "equities": 0, "trend": 0, "momentum": 0, "silver": 0, "pin": 0,
                   "overnight": 0},
+    # Asia (18:00-02:00 ET): the overnight reversal mostly happens here. Dollar / 10y / real yields reversed,
+    # plus VIX and stocks (a sell-off helps gold), each passed in both halves of 2 years of hourly data:
+    # 61.5% overall, 70.9% on strong calls, vs 51% always-bullish. No drift: Asia alone has none.
+    "asia": {"dxy": -1.0, "rates": -1.0, "real": -1.0, "vix": 1.0, "equities": 1.0, "news": 0.5, "session": 1.0,
+             "drift": 0, "gold_day": 0, "trend": 0, "momentum": 0, "silver": 0, "pin": 0, "overnight": 0},
     # Sunday gap: trend, momentum, Friday's close, Bitcoin and Friday's NY call all tested near a coin flip
     # (~750 weekends daily, ~100 exact). The weekend move of gold-backed tokens (PAXG, XAUT) called the
     # reopen right ~70% of the time at 17:30 ET (both halves > 60%; ~65% on daily data since 2019), so the
@@ -211,6 +216,11 @@ def apply_profile(votes: list[dict], kind: str, now: dt.datetime | None = None) 
 
 def ny_window(day: dt.date) -> tuple[dt.datetime, dt.datetime]:
     return dt.datetime.combine(day, dt.time(8, 20), ET), dt.datetime.combine(day, dt.time(17, 0), ET)
+
+
+def asia_window(evening: dt.date) -> tuple[dt.datetime, dt.datetime]:
+    return (dt.datetime.combine(evening, dt.time(18, 0), ET),
+            dt.datetime.combine(evening + dt.timedelta(days=1), dt.time(2, 0), ET))
 
 
 def overnight_window(evening: dt.date) -> tuple[dt.datetime, dt.datetime]:
