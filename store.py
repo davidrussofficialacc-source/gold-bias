@@ -115,6 +115,22 @@ def history(limit: int = 40) -> list[dict]:
     return out
 
 
+def week_summary(first: dt.date, last: dt.date) -> dict | None:
+    """Graded calls whose day is in [first, last]: overall and per type, plus how often the range held."""
+    with _conn() as c:
+        rows = [_row(r) for r in c.execute("""SELECT kind, result, payload FROM calls
+                    WHERE day BETWEEN ? AND ? AND result IN ('win','loss','flat')""",
+                                            (first.isoformat(), last.isoformat()))]
+    if not rows:
+        return None
+    count = lambda rs: (sum(r["result"] == "win" for r in rs), sum(r["result"] in ("win", "loss") for r in rs))
+    w, n = count(rows)
+    per = {k: count([r for r in rows if r["kind"] == k]) for k in LABELS}
+    rng = [r["payload"]["range"]["inside"] for r in rows if "inside" in (r["payload"].get("range") or {})]
+    return {"win": w, "n": n, "flat": sum(r["result"] == "flat" for r in rows), "per": {k: v for k, v in per.items() if v[1]},
+            "range_inside": sum(rng), "range_n": len(rng)}
+
+
 def range_stats() -> dict:
     """Live: how often sessions closed inside their expected range, per call type (target ~70%)."""
     out = {}

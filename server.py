@@ -190,7 +190,7 @@ def make_call(kind: str, day: dt.date, replace: bool = False) -> dict:
             combined["gap_points"] = round(gap, 1)
             extra += (f"\nTypical gap size for a weekend like this (median in testing): about {gap:.0f} points. "
                       f"The direction comes from the gold tokens' weekend move.")
-        rng = ranges.session_range(kind, snap.get("gold", {}).get("last"), engine.MODEL_STATS)
+        rng = ranges.session_range(kind, snap.get("gold", {}).get("last"), engine.MODEL_STATS, evs)
         if rng:
             extra += "\n" + ranges.describe(rng)
         writeup = ai.write_call(kind, combined, votes, levels, news, evs, extra, use_ai=AI_INLINE)
@@ -284,6 +284,23 @@ def health_alerts():
                         f"Re-test: {store.LABELS.get(w['kind'], w['kind'])} model weakened", w["text"])
 
 
+def weekly_recap(now: dt.datetime):
+    """Sunday from 09:30 ET: one alert summing up the past week's graded calls (Sunday to Saturday)."""
+    if now.weekday() != 6 or now.time() < dt.time(9, 30):
+        return
+    first, last = now.date() - dt.timedelta(days=7), now.date() - dt.timedelta(days=1)
+    s = store.week_summary(first, last)
+    if not s:
+        return
+    pc = f" ({round(s['win'] / s['n'] * 100)}%)" if s["n"] else ""
+    short = {"ny": "NY", "overnight": "Overnight", "asia": "Asia", "sunday": "Sunday"}
+    parts = [f"{short[k]} {w}/{n}" for k, (w, n) in s["per"].items()]
+    body = (" · ".join(parts) + (f" · {s['flat']} flat" if s["flat"] else "") + "."
+            + (f" Range held {s['range_inside']} of {s['range_n']} sessions." if s["range_n"] else ""))
+    title = f"Week recap: {s['win']} of {s['n']} right{pc}" if s["n"] else "Week recap: every call was flat"
+    store.add_alert(f"weekly:{now.date().isoformat()}", "result", title, body)
+
+
 def tick():
     now = now_et()
     wd, t, d = now.weekday(), now.time(), now.date()
@@ -306,6 +323,7 @@ def tick():
     if n:
         log(f"graded {n} call(s)")
     health_alerts()
+    weekly_recap(now)
 
 
 def scheduler():

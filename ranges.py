@@ -17,6 +17,12 @@ import pandas as pd
 
 from data import ET
 
+# Big US releases inside the session (CPI, jobs report, Fed decision) make moves bigger: on those NY days
+# (2024-2026, official BLS / Fed dates, 65 days) only 60% closed inside the normal range vs 71% on other days.
+# x1.6 fitted on the earlier half of those days held 76% on the later half; x1.5 gives ~71% on all of them.
+EVENT_WIDEN = 1.5
+BIG_EVENTS = ("CPI", "Non-Farm", "Federal Funds Rate", "FOMC Statement")
+
 TARGET = 0.70          # share of sessions that should close inside the range
 WINDOW = 60            # recent sessions used to fit k
 HOURS = {"ny": 8 + 2 / 3, "overnight": 14.0, "asia": 8.0}
@@ -88,8 +94,16 @@ def live_k(kind: str) -> tuple[float, int]:
     return data.cached(("range_k", kind), 6 * 3600, build)
 
 
-def session_range(kind: str, price: float | None, model_stats: dict | None = None) -> dict | None:
-    """The expected range for a new call, or None (Sunday, or no data)."""
+def big_events(events: list[dict] | None) -> list[str]:
+    """Titles of CPI / jobs / Fed releases among the session's calendar events."""
+    return [e["title"] for e in events or []
+            if e.get("impact") == "High" and any(k.lower() in e.get("title", "").lower() for k in BIG_EVENTS)]
+
+
+def session_range(kind: str, price: float | None, model_stats: dict | None = None,
+                  events: list[dict] | None = None) -> dict | None:
+    """The expected range for a new call, or None (Sunday, or no data). `events` are the calendar
+    releases inside the session; a CPI / jobs / Fed release widens the range by EVENT_WIDEN."""
     if kind not in HOURS or not price:
         return None
     try:
@@ -102,14 +116,18 @@ def session_range(kind: str, price: float | None, model_stats: dict | None = Non
         k = tested.get("k_now")
         if not k:
             return None
-    half = k * price * sigma_frac(gvz, kind)
+    big = big_events(events)
+    half = k * price * sigma_frac(gvz, kind) * (EVENT_WIDEN if big else 1.0)
     return {"half": round(half, 1), "pct": round(half / price * 100, 2), "center": round(price, 1),
             "lo": round(price - half, 1), "hi": round(price + half, 1), "gvz": round(gvz, 1),
-            "k": round(k, 3), "fitted_on": n, "target": TARGET, "tested_coverage": tested.get("coverage")}
+            "k": round(k, 3), "fitted_on": n, "target": TARGET, "tested_coverage": tested.get("coverage"),
+            "widened_for": big[:3] or None}
 
 
 def describe(r: dict) -> str:
     cov = f"{round(r['tested_coverage'] * 100)}%" if r.get("tested_coverage") else "about 70%"
+    wide = (f" Widened x{EVENT_WIDEN} for {', '.join(r['widened_for'])}: moves on CPI, jobs and Fed days have "
+            f"been about 45% bigger." if r.get("widened_for") else "")
     return (f"Expected range: about ±{r['half']:.0f} points ({r['pct']:.2f}%), roughly {r['lo']:,.0f} to {r['hi']:,.0f} "
             f"from {r['center']:,.0f}. Sized from gold's volatility index (GVZ {r['gvz']:.1f}); in testing the "
-            f"session closed inside a range like this {cov} of the time. It's about size, not direction.")
+            f"session closed inside a range like this {cov} of the time. It's about size, not direction.{wide}")

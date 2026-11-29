@@ -608,7 +608,8 @@ function rangeHTML(c) {
   return `<div class="rng" title="Sized from gold's volatility index (GVZ ${r.gvz}). In testing, ${cov}% of sessions closed inside a range like this. It's about size, not direction.">
     <div class="rng-h"><span>Expected range</span><b class="num">±${fmt(r.half, 0)}</b>${status}</div>
     <div class="rng-t"><u style="left:${P(lo)}%;width:${P(hi) - P(lo)}%"></u><s style="left:${P(center)}%"></s>${px != null ? `<i style="left:${P(px)}%"></i>` : ""}</div>
-    <div class="rng-l num"><span style="left:${P(lo)}%">${fmt(lo, 0)}</span><span style="left:${P(hi)}%">${fmt(hi, 0)}</span></div></div>`;
+    <div class="rng-l num"><span style="left:${P(lo)}%">${fmt(lo, 0)}</span><span style="left:${P(hi)}%">${fmt(hi, 0)}</span></div>
+    ${r.widened_for ? `<div class="rng-l" style="text-align:center;height:auto;margin-top:2px">Widened ×1.5 for ${esc(r.widened_for.join(", "))}</div>` : ""}</div>`;
 }
 // How often calls like this one were right when the model was tested (model_stats.json via engine.rate).
 function testedHTML(comb) {
