@@ -39,7 +39,6 @@ These are fixed in advance so results are looked at on schedule, not after a luc
 
 | Item | What it gives | Effort |
 |---|---|---|
-| Make the code private too | Moves the page to Cloudflare and makes the GitHub repo private. **Trade-off:** the free private plan has 2,000 Actions minutes a month, so cloud checks drop from every 15 min to about every 30 min (calls still on time; alerts up to ~30 min later) | Medium |
 | Export your data | Download all calls, results and journal notes as a spreadsheet (CSV) for your own analysis | Small |
 | App lock | Fingerprint / face to open the app on the phone | Small (APK) |
 | Your own price alerts | "Tell me when gold reaches 3,700": personal levels, not signals | Small |
@@ -54,6 +53,8 @@ Done 2026-11-30: corrupt-bar checks, monthly report, journal review (with follow
 - **A silver (or other market) bias:** a separate research project with the same rules (pre-declared candidates, both-halves check, freeze, live record). Worth it only once gold's live record has reached at least the first real look.
 
 ## Won't do
+
+- **Making the repository private** (decided 2026-11-30). Data, calls and notes are encrypted either way; private would only hide the code. It would cost 15-minute checks (the free private plan's 2,000 Actions minutes allow about every 30 minutes), carry a risk of runs stopping when minutes run out, and lose the GitHub Pages fallback. Rule that comes with staying public: run logs are public, so nothing about calls is ever printed there (`server.log` is silent in GitHub Actions; tested).
 
 - **Automatic trading or order placement:** out of scope by design.
 - **More factors or machine learning on the same 2 years of data:** with this sample size it would mostly fit noise.
