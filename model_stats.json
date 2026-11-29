@@ -9,38 +9,38 @@
     "overnight": 1.0,
     "trend": 1.0
    },
-   "sessions": 598,
-   "always_bullish": 0.5225,
+   "sessions": 596,
+   "always_bullish": 0.5261,
    "all": {
-    "hit": 0.5783,
-    "n": 415,
-    "ci95": 0.0481
+    "hit": 0.5789,
+    "n": 418,
+    "ci95": 0.0479
    },
    "strong": {
-    "hit": 0.5911,
-    "n": 269,
-    "ci95": 0.0598
+    "hit": 0.5852,
+    "n": 270,
+    "ci95": 0.0596
    },
    "weak": {
-    "hit": 0.5548,
-    "n": 146,
-    "ci95": 0.0811
+    "hit": 0.5676,
+    "n": 148,
+    "ci95": 0.0806
    },
    "halves": [
     {
-     "hit": 0.5646,
-     "n": 209,
-     "ci95": 0.0678
+     "hit": 0.5619,
+     "n": 210,
+     "ci95": 0.0676
     },
     {
-     "hit": 0.5922,
-     "n": 206,
-     "ci95": 0.0683
+     "hit": 0.5962,
+     "n": 208,
+     "ci95": 0.068
     }
    ],
    "halves_always_bullish": [
-    0.5683,
-    0.4753
+    0.5699,
+    0.4811
    ]
   },
   "overnight": {
@@ -50,17 +50,17 @@
     "real": -1.0,
     "drift": 1.0
    },
-   "sessions": 468,
-   "always_bullish": 0.5779,
+   "sessions": 467,
+   "always_bullish": 0.5769,
    "all": {
-    "hit": 0.6183,
-    "n": 338,
-    "ci95": 0.0533
+    "hit": 0.6172,
+    "n": 337,
+    "ci95": 0.0534
    },
    "strong": {
-    "hit": 0.7165,
-    "n": 127,
-    "ci95": 0.087
+    "hit": 0.7143,
+    "n": 126,
+    "ci95": 0.0873
    },
    "weak": {
     "hit": 0.5592,
@@ -74,14 +74,14 @@
      "ci95": 0.0758
     },
     {
-     "hit": 0.5848,
-     "n": 171,
-     "ci95": 0.0749
+     "hit": 0.5824,
+     "n": 170,
+     "ci95": 0.0752
     }
    ],
    "halves_always_bullish": [
-    0.6169,
-    0.5417
+    0.62,
+    0.537
    ]
   },
   "asia": {
@@ -92,12 +92,12 @@
     "vix": 1.0,
     "equities": 1.0
    },
-   "sessions": 475,
-   "always_bullish": 0.5107,
+   "sessions": 474,
+   "always_bullish": 0.5096,
    "all": {
-    "hit": 0.6176,
-    "n": 306,
-    "ci95": 0.056
+    "hit": 0.6139,
+    "n": 303,
+    "ci95": 0.0563
    },
    "strong": {
     "hit": 0.7089,
@@ -105,68 +105,68 @@
     "ci95": 0.1103
    },
    "weak": {
-    "hit": 0.5859,
-    "n": 227,
-    "ci95": 0.065
+    "hit": 0.5804,
+    "n": 224,
+    "ci95": 0.0655
    },
    "halves": [
     {
-     "hit": 0.7153,
+     "hit": 0.7083,
      "n": 144,
      "ci95": 0.0817
     },
     {
-     "hit": 0.5309,
-     "n": 162,
-     "ci95": 0.077
+     "hit": 0.5283,
+     "n": 159,
+     "ci95": 0.0777
     }
    ],
    "halves_always_bullish": [
-    0.5347,
-    0.4885
+    0.5396,
+    0.4813
    ]
   },
   "sunday": {
    "weights": {
     "tokens": 2.0
    },
-   "sessions": 83,
-   "always_bullish": 0.5,
+   "sessions": 84,
+   "always_bullish": 0.5224,
    "all": {
-    "hit": 0.7049,
-    "n": 61,
-    "ci95": 0.1255
+    "hit": 0.7544,
+    "n": 57,
+    "ci95": 0.1298
    },
    "strong": {
-    "hit": 0.6842,
-    "n": 38,
-    "ci95": 0.159
+    "hit": 0.7059,
+    "n": 34,
+    "ci95": 0.1681
    },
    "weak": {
-    "hit": 0.7391,
+    "hit": 0.8261,
     "n": 23,
     "ci95": 0.2043
    },
    "halves": [
     {
-     "hit": 0.5926,
-     "n": 27,
-     "ci95": 0.1886
+     "hit": 0.72,
+     "n": 25,
+     "ci95": 0.196
     },
     {
-     "hit": 0.7941,
-     "n": 34,
-     "ci95": 0.1681
+     "hit": 0.7812,
+     "n": 32,
+     "ci95": 0.1732
     }
    ],
    "halves_always_bullish": [
-    0.5938,
-    0.4211
+    0.5806,
+    0.4722
    ],
    "gap_size": {
-    "quiet_friday_pct": 0.233,
-    "big_friday_pct": 0.443,
-    "n": 83,
+    "quiet_friday_pct": 0.226,
+    "big_friday_pct": 0.374,
+    "n": 84,
     "big_friday_threshold_pct": 0.6
    },
    "proxy_long": {
@@ -182,6 +182,6 @@
    "note": "Made at 17:15 ET from the weekend move of gold-backed tokens (PAXG, XAUT), which trade while futures are shut. Small sample (about 100 weekends); the 10:00 preview is less reliable because less of the weekend is priced in."
   }
  },
- "retested_at": "2026-11-29T02:14-05:00",
+ "retested_at": "2026-11-29T02:19-05:00",
  "warnings": []
 }
