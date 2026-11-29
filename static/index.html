@@ -862,7 +862,8 @@ function renderDetail() {
 // ---- Levels
 function renderLevels() {
   const L = S.levels, ser = S.series, ok = L && !L.error;
-  $("lvsrc").textContent = ok ? "GLD options → GC · delayed" : "";
+  $("lvsrc").textContent = ok ? "GLD options → GC · delayed · untested" : "";
+  $("lvsrc").title = "These levels have never been tested. The app is now forward-testing whether the walls hold better than nearby prices (Record → Research in progress).";
   const W = 360, H = 250, PR = 96, PL = 4, PT = 12, PB = 22;
   const items = ok ? [["Call wall", L.call_wall, "var(--bull)"], ["Put wall", L.put_wall, "var(--bear)"], ["Gamma flip", L.gamma_flip, "var(--amber)"],
                       ["Max pain", L.max_pain, "var(--neu)"]].filter(x => x[1]) : [];
@@ -1015,7 +1016,11 @@ function renderResearch() {
     row("News factor", "Recording the AI news score with every call, to test whether calls do better when the news agrees.", n,
         n.agree ? `<div class="sub2">News agreed: <b>${p(n.agree.yes.hit)}</b> (${n.agree.yes.n}) · didn't: <b>${p(n.agree.no.hit)}</b> (${n.agree.no.n})</div>` : "")
     + row("Big data days", "Recording high-impact US releases (CPI, jobs, Fed) inside each session, to test whether calls should be flagged or skipped on those days.", f,
-        f.high_impact ? `<div class="sub2">With a big release: <b>${p(f.high_impact.yes.hit)}</b> (${f.high_impact.yes.n}) · without: <b>${p(f.high_impact.no.hit)}</b> (${f.high_impact.no.n})</div>` : "");
+        f.high_impact ? `<div class="sub2">With a big release: <b>${p(f.high_impact.yes.hit)}</b> (${f.high_impact.yes.n}) · without: <b>${p(f.high_impact.no.hit)}</b> (${f.high_impact.no.n})</div>` : "")
+    + (R.walls ? row("Options walls", "Each NY session: when price touches the call or put wall, does it close back on its side? Compared with decoy levels half a range away. Counts touched walls.", R.walls,
+        (() => { const s = R.walls.so_far, w = s.walls, d = s.decoys;
+          return w.tested ? `<div class="sub2">${R.walls.result ? "" : "So far (too few to judge): "}walls held <b>${p(w.hold_rate)}</b> of ${w.touched} touches
+            · decoys held <b>${p(d.hold_rate)}</b> of ${d.touched} · over ${s.sessions} sessions</div>` : ""; })()) : "");
 }
 function renderAlerts() {
   const A = S.alerts || [];

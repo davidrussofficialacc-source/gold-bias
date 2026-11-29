@@ -8,7 +8,8 @@ import threading
 from contextlib import contextmanager
 from pathlib import Path
 
-from data import ET, bar_count, now_et, price_at
+import levels_test
+from data import ET, bar_count, now_et, price_at, session_bars
 
 THIN_SESSION = 0.7     # fewer than 70% of the expected 15-minute bars: holiday, early close or data gap
 
@@ -352,6 +353,12 @@ def grade_pending() -> int:
                       "ref_price": ref[0], "ref_time": ref[1].isoformat(), "end_price": fin[0],
                       "end_time": fin[1].isoformat(), "move": move, "result": result,
                       "delayed": (p.get("meta") or {}).get("delayed", created > start and r["kind"] != "sunday")}
+        if r["kind"] == "ny" and p.get("levels") and not p["levels"].get("error"):
+            # Forward test of the options walls (levels_test.py): did they hold better than nearby decoys?
+            lt = levels_test.evaluate(session_bars("GC=F", ref[1], end), ref[0], p["levels"],
+                                      (p.get("range") or {}).get("half"))
+            if lt:
+                p["level_test"] = lt
         update_payload(r["id"], p)
         rng, size = p.get("range"), ""
         if rng:
@@ -439,7 +446,14 @@ def research_status() -> dict:
            # does the call work worse when a high-impact US release lands inside its session?
            "high_impact": split(lambda r: bool(r["payload"]["research"].get("high_impact")))
            if len(rows) >= RESEARCH_MIN else None}
-    return {"news": news, "red_folder": red}
+    # Options walls (levels_test.py): forward test, NY sessions only. Needs 30 touched walls to say anything.
+    with _conn() as c:
+        lt = [json.loads(r["payload"]).get("level_test") for r in c.execute(
+            "SELECT payload FROM calls WHERE kind='ny' AND payload LIKE '%\"level_test\"%'")]
+    s = levels_test.summarise([x for x in lt if x])
+    walls = {"collected": s["walls"]["touched"], "needed": RESEARCH_MIN, "sessions": s["sessions"],
+             "result": s if s["walls"]["touched"] >= RESEARCH_MIN else None, "so_far": s}
+    return {"news": news, "red_folder": red, "walls": walls}
 
 
 def _set(cid, ref, fin, move, result):

@@ -600,39 +600,95 @@ def pine():
     lv = data.gold_levels()
     if lv.get("error"):
         raise HTTPException(503, lv["error"])
-    now = now_et()
+    return pine_script(lv, now_et(), focus_range())
+
+
+def focus_range() -> tuple[str, dict] | None:
+    """The tested expected range of the session in focus (live, else next): (label, range)."""
+    now, best = now_et(), None
+    for k in ("ny", "asia", "overnight"):
+        c = store.latest(k)
+        if not c or not c["payload"].get("range") or dt.datetime.fromisoformat(c["end"]) <= now:
+            continue
+        key = (dt.datetime.fromisoformat(c["start"]) > now, dt.datetime.fromisoformat(c["end"]))   # live first
+        if best is None or key < best[0]:
+            best = (key, c)
+    return (store.LABELS[best[1]["kind"]], best[1]["payload"]["range"]) if best else None
+
+
+PINE_COLORS = {"call": "color.teal", "put": "color.red", "flip": "color.orange", "pain": "color.gray",
+               "em": "color.new(color.blue, 30)", "rng": "color.new(color.yellow, 10)"}
+
+
+def pine_script(lv: dict, now: dt.datetime, rng: tuple[str, dict] | None = None) -> str:
+    """TradingView Pine v6 script with the app's levels.
+
+    Each group has one on/off switch that controls its line, its right-edge label and its price-scale tag
+    together (TradingView's own Style checkboxes don't reach labels, which is why labels used to linger).
+    Lines start when the levels were made, rather than being painted across past bars as if they existed then,
+    and labels are re-placed on every new bar so they stay at the right edge. The levels are fixed numbers:
+    TradingView scripts can't fetch outside data, so the corner box turns red after 24 h as a reminder to
+    copy a fresh script from the app."""
     stamp = now.strftime("%Y-%m-%d %H:%M ET")
-    em = lv["expected_move"] or 0
-    spot = lv["gc_spot"]
-    lines = [
-        ("Call wall", lv["call_wall"], "color.new(color.teal, 0)"),
-        ("Put wall", lv["put_wall"], "color.new(color.red, 0)"),
-        ("Gamma flip", lv["gamma_flip"], "color.new(color.orange, 0)"),
-        ("Max pain", lv["max_pain"], "color.new(color.gray, 0)"),
-        ("EM high", round(spot + em, 1) if em else None, "color.new(color.blue, 40)"),
-        ("EM low", round(spot - em, 1) if em else None, "color.new(color.blue, 40)"),
+    em, spot = lv.get("expected_move") or 0, lv["gc_spot"]
+    # (variable, name shown, value, colour, group switch)
+    levels = [("callW", "Call wall", lv.get("call_wall"), "call", "showWalls"),
+              ("putW", "Put wall", lv.get("put_wall"), "put", "showWalls"),
+              ("flip", "Gamma flip", lv.get("gamma_flip"), "flip", "showFlip"),
+              ("pain", "Max pain", lv.get("max_pain"), "pain", "showPain"),
+              ("emHi", "EM high", round(spot + em, 1) if em else None, "em", "showEM"),
+              ("emLo", "EM low", round(spot - em, 1) if em else None, "em", "showEM")]
+    if rng:
+        name, r = rng
+        levels += [("rngHi", f"{name} range high", r["hi"], "rng", "showRange"),
+                   ("rngLo", f"{name} range low", r["lo"], "rng", "showRange")]
+    levels = [x for x in levels if x[2]]
+    out = [
+        "//@version=6",
+        f"// Gold Bias levels, generated {stamp}. Walls, flip, max pain and expected move (EM) come from delayed GLD",
+        "// options converted to gold futures prices; they are untested (the app is testing them). The session range is",
+        "// the app's tested expected range (about 7 in 10 sessions closed inside it in testing). Use on GC1! or MGC1!.",
+        "// Fixed numbers: they do not update. Copy a fresh script from the app each day.",
+        'indicator("Gold Bias levels", overlay=true, max_lines_count=20, max_labels_count=20)',
+        "",
+        f'gen = timestamp("America/New_York", {now.year}, {now.month}, {now.day}, {now.hour}, {now.minute})',
+        'showWalls = input.bool(true, "Call / put walls", group="Show")',
+        'showFlip = input.bool(true, "Gamma flip", group="Show")',
+        'showPain = input.bool(true, "Max pain", group="Show")',
+        'showEM = input.bool(false, "Expected move (GLD options)", group="Show")',
     ]
-    body = "\n".join(
-        f'lvl{i} = input.float({v}, "{n}")\n'
-        f'plot(lvl{i}, "{n}", {c}, 2, plot.style_line, trackprice=true)\n'
-        f'if barstate.islastconfirmedhistory\n    label.new(bar_index + 3, lvl{i}, "{n} " + str.tostring(lvl{i}), '
-        f'style=label.style_none, textcolor={c})'
-        for i, (n, v, c) in enumerate(lines) if v)
-    # The levels are fixed numbers: TradingView scripts can't fetch outside data, so this never updates by
-    # itself. The age label turns into a warning after 24h so stale levels are obvious; re-copy from the app.
-    age = (f'gen = timestamp("America/New_York", {now.year}, {now.month}, {now.day}, {now.hour}, {now.minute})\n'
-           f'var label ageLbl = na\n'
-           f'if barstate.islast\n'
-           f'    hrs = (timenow - gen) / 3600000.0\n'
-           f'    stale = hrs > 24\n'
-           f'    txt = stale ? "Gold Bias levels are " + str.tostring(math.round(hrs / 24, 1)) + " days old: re-copy from the app" '
-           f': "Gold Bias levels from {stamp}"\n'
-           f'    label.delete(ageLbl)\n'
-           f'    ageLbl := label.new(bar_index + 3, high, txt, style=label.style_label_left, '
-           f'color=stale ? color.new(color.red, 20) : color.new(color.gray, 70), textcolor=color.white, size=size.small)\n')
-    return (f"//@version=6\n// Gold Bias levels, generated {stamp} from GLD options (delayed), in gold futures (GC) prices:\n"
-            f"// use it on a GC1! chart. The levels are fixed numbers and do not update; copy a fresh script from the app.\n"
-            f'indicator("Gold Bias levels", overlay=true, max_labels_count=20)\n{body}\n{age}')
+    if rng:
+        out.append('showRange = input.bool(true, "Session range (tested)", group="Show")')
+    out += ['showText = input.bool(true, "Labels at the right edge", group="Show")',
+            'showInfo = input.bool(true, "Age box", group="Show")', ""]
+    for var, name, value, col, sw in levels:
+        c = PINE_COLORS[col]
+        c = c if c.startswith("color.new") else f"color.new({c}, 0)"
+        out += [
+            f'{var} = input.float({value}, "{name}", group="Levels (from the app)")',
+            f"var line {var}Ln = na",
+            f"var label {var}Lb = na",
+            f'plot({sw} ? {var} : na, "{name}", {c}, display=display.price_scale)',
+            "if barstate.islast and " + sw,
+            f"    if na({var}Ln)",
+            f"        {var}Ln := line.new(gen, {var}, gen + 60000, {var}, xloc=xloc.bar_time, extend=extend.right, "
+            f"color={c}, width=2)",
+            "    if showText",
+            f"        label.delete({var}Lb)",
+            f'        {var}Lb := label.new(bar_index + 2, {var}, "{name} " + str.tostring({var}, "#.0"), '
+            f"style=label.style_label_left, color=color.new(color.black, 100), textcolor={c}, size=size.small)",
+            ""]
+    out += [
+        "var table info = table.new(position.top_right, 1, 1)",
+        "if barstate.islast and showInfo",
+        "    hrs = (timenow - gen) / 3600000.0",
+        "    stale = hrs > 24",
+        '    txt = stale ? "Gold Bias levels are " + str.tostring(math.round(hrs / 24, 1)) + " days old: copy a fresh script" '
+        f': "Gold Bias levels from {stamp}"',
+        "    table.cell(info, 0, 0, txt, text_color=color.white, text_size=size.small, "
+        "bgcolor=stale ? color.new(color.red, 20) : color.new(color.gray, 70))",
+        ""]
+    return "\n".join(out)
 
 
 @app.get("/")

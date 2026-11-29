@@ -1,0 +1,107 @@
+"""Options-wall forward test (levels_test.py) and the TradingView script (server.pine_script)."""
+import datetime as dt
+import sys
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+import pandas as pd  # noqa: E402
+
+import levels_test as L  # noqa: E402
+import server  # noqa: E402
+import store  # noqa: E402
+from sessions import ET  # noqa: E402
+from test_live_record import TempDB, at  # noqa: E402
+
+
+def bars(high, low, close):
+    idx = pd.date_range("2026-12-01 08:00", periods=3, freq="15min", tz=ET)
+    return pd.DataFrame({"Open": [3650.0] * 3, "High": [3650.0, high, 3650.0], "Low": [3650.0, low, 3650.0],
+                         "Close": [3650.0, 3650.0, close]}, index=idx)
+
+
+class WallRule(unittest.TestCase):
+    def test_touch_and_hold(self):
+        # call wall 3700 above an open of 3650: touched within 0.05% (3698.2) and closed below -> held
+        self.assertEqual(L.test_level(3698.5, 3640, 3660, 3650, 3700), {"level": 3700, "side": "above", "touched": True, "held": True})
+        self.assertFalse(L.test_level(3698.5, 3640, 3705, 3650, 3700)["held"])          # closed beyond it
+        self.assertFalse(L.test_level(3690.0, 3640, 3660, 3650, 3700)["touched"])       # never got there
+        # put wall below: touched, closed above -> held
+        self.assertTrue(L.test_level(3660, 3601.5, 3640, 3650, 3600)["held"])
+        self.assertFalse(L.test_level(3660, 3601.5, 3595, 3650, 3600)["held"])
+
+    def test_touch_boundary(self):
+        tol = 3650 * L.TOUCH                                                         # 1.825
+        self.assertTrue(L.test_level(3700 - tol, 3640, 3660, 3650, 3700)["touched"])   # exactly at the tolerance
+        self.assertFalse(L.test_level(3700 - tol - 0.01, 3640, 3660, 3650, 3700)["touched"])
+
+    def test_decoys_stay_on_the_same_side(self):
+        r = L.evaluate(bars(3702, 3640, 3660), 3650, {"call_wall": 3700, "put_wall": 3630}, half=40)
+        self.assertEqual([w["name"] for w in r["walls"]], ["call_wall", "put_wall"])
+        decoy_levels = sorted(d["level"] for d in r["decoys"])
+        # call wall 3700 -> 3720 and 3680 (both above 3650); put wall 3630 -> 3610 only (3650 would sit on the open)
+        self.assertEqual(decoy_levels, [3610.0, 3680.0, 3720.0])
+        self.assertTrue(all(d["name"].endswith("decoy") for d in r["decoys"]))
+
+    def test_summary(self):
+        r1 = {"walls": [{"touched": True, "held": True}, {"touched": False}], "decoys": [{"touched": True, "held": False}]}
+        r2 = {"walls": [{"touched": True, "held": False}], "decoys": [{"touched": True, "held": True}, {"touched": True, "held": True}]}
+        s = L.summarise([r1, r2])
+        self.assertEqual(s["walls"], {"touched": 2, "held": 1, "hold_rate": 0.5, "tested": 3})
+        self.assertEqual(s["decoys"]["hold_rate"], round(2 / 3, 3))
+        self.assertIsNone(L.evaluate(None, 3650, {"call_wall": 3700}, 40))
+
+
+class GradedNYCallRecordsTheTest(TempDB):
+    def test_level_test_saved_and_summarised(self):
+        d = dt.date(2020, 1, 2)
+        _, row = self.record(at(2020, 1, 2, 7, 45), day=d)
+        with store._conn() as c:
+            p = __import__("json").loads(c.execute("SELECT payload FROM calls WHERE id=?", (row["id"],)).fetchone()[0])
+            p["levels"] = {"call_wall": 3700.0, "put_wall": 3600.0}
+            c.execute("UPDATE calls SET payload=? WHERE id=?", (__import__("json").dumps(p), row["id"]))
+        store.price_at = lambda t, w, side="after": (3650.0, w) if side == "after" else (3660.0, w)
+        store.session_bars = lambda *a: bars(3699, 3640, 3660)
+        store.grade_pending()
+        lt = store.get("ny", d)["payload"]["level_test"]
+        self.assertTrue(lt["walls"][0]["touched"] and lt["walls"][0]["held"])
+        w = store.research_status()["walls"]
+        self.assertEqual((w["collected"], w["needed"], w["result"]), (1, 30, None))   # too few to judge yet
+
+
+class PineScript(unittest.TestCase):
+    LV = {"call_wall": 3699.4, "put_wall": 3644.2, "gamma_flip": 3565.8, "max_pain": 3633.2,
+          "expected_move": 60.8, "gc_spot": 3674.6}
+
+    def script(self, rng=None):
+        return server.pine_script(self.LV, dt.datetime(2026, 11, 29, 9, 45, tzinfo=ET), rng)
+
+    def test_every_level_has_one_switch_for_line_label_and_tag(self):
+        s = self.script(("New York", {"hi": 3715.2, "lo": 3634.0}))
+        self.assertTrue(s.startswith("//@version=6"))
+        for var, sw in (("callW", "showWalls"), ("putW", "showWalls"), ("flip", "showFlip"), ("pain", "showPain"),
+                        ("emHi", "showEM"), ("rngHi", "showRange"), ("rngLo", "showRange")):
+            self.assertIn(f"plot({sw} ? {var} : na", s)                 # price tag follows the switch
+            self.assertIn(f"if barstate.islast and {sw}", s)            # line and label only when switched on
+            self.assertIn(f"label.delete({var}Lb)", s)                  # label re-placed at the right edge
+        self.assertNotIn("barstate.islastconfirmedhistory", s)          # the old floating labels
+        self.assertNotIn("trackprice", s)                               # no lines painted over past bars
+        self.assertIn("xloc=xloc.bar_time", s)                          # lines start when the levels were made
+        self.assertIn("table.new(position.top_right", s)                # age box fixed in the corner
+
+    def test_no_session_range_when_none(self):
+        s = self.script()
+        self.assertNotIn("showRange", s)
+        self.assertIn('input.float(3699.4, "Call wall"', s)
+
+    def test_balanced_blocks(self):
+        s = self.script(("Asia", {"hi": 1.0, "lo": 0.5}))
+        self.assertEqual(s.count("("), s.count(")"))
+        for line in s.splitlines():                                     # Pine indents with 4 spaces
+            lead = len(line) - len(line.lstrip(" "))
+            self.assertEqual(lead % 4, 0, line)
+
+
+if __name__ == "__main__":
+    unittest.main()

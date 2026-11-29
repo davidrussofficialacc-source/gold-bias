@@ -1,5 +1,21 @@
 # Changelog
 
+## 2026-11-29 — TradingView script rebuilt; options walls forward test
+
+- **TradingView script (`server.pine_script`):**
+  - **One switch per group** (walls, flip, max pain, expected move, session range) controls the line, its label and its price-scale tag together. Before, turning a line off in TradingView's Style tab left its label behind.
+  - **Labels stay pinned to the right edge** on every new bar. Before, they were placed once and drifted into the middle of the chart.
+  - **Lines start when the levels were made** (`xloc.bar_time`), instead of being painted across past bars.
+  - **The age notice is a fixed corner box.** It turns red after 24 h.
+  - **New:** the app's tested session range (high/low) as an optional pair of lines. The GLD expected move is now off by default and labelled untested.
+- **Options walls forward test (`levels_test.py`), rule fixed before any results:**
+  - **Touch:** on each graded NY session, price came within 0.05% of the call or put wall.
+  - **Held:** the session then closed back on the starting side.
+  - **Decoys:** the same test on levels half an expected range away from each wall.
+  - Results go in `payload.level_test`; the summary is in `research_status().walls`. The app's Research panel shows progress; judging needs 30 touched walls.
+- The Levels tab now labels the walls "untested".
+- **Tests:** `tests/test_levels.py` (8). 81 Python tests in total.
+
 ## 2026-11-29 — Holiday calendar, past briefs, brief notifications
 
 - **`trading_calendar.py`:** COMEX gold holidays, computed from the holiday rules (Easter for Good Friday; weekend holidays observed on the nearest weekday). Checked against ~2 years of hourly data (`research/calendar_check.py`).

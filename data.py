@@ -139,6 +139,15 @@ def price_at(ticker: str, when: dt.datetime, side: str = "after") -> tuple[float
     return float(sub["Close"].iloc[-1]), sub.index[-1].to_pydatetime()
 
 
+def session_bars(ticker: str, start: dt.datetime, end: dt.datetime):
+    """The 15-minute bars in [start, end), or None."""
+    h = history(ticker, "1mo", "15m", ttl=300)
+    if h is None or h.empty:
+        return None
+    seg = h[(h.index >= start) & (h.index < end)]
+    return seg if len(seg) else None
+
+
 def bar_count(ticker: str, start: dt.datetime, end: dt.datetime) -> int | None:
     """How many 15-minute bars exist in [start, end): used to spot holiday / early-close / gappy sessions."""
     h = history(ticker, "1mo", "15m", ttl=300)
