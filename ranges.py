@@ -25,7 +25,7 @@ BIG_EVENTS = ("CPI", "Non-Farm", "Federal Funds Rate", "FOMC Statement")
 
 TARGET = 0.70          # share of sessions that should close inside the range
 WINDOW = 60            # recent sessions used to fit k
-HOURS = {"ny": 8 + 2 / 3, "overnight": 14.0, "asia": 8.0}
+HOURS = {"ny": 9.0, "overnight": 14.0, "asia": 8.0}      # NY 08:00-17:00, as measured below and graded live
 MIN_BARS = {"ny": 6, "overnight": 8, "asia": 5}
 
 

@@ -212,10 +212,45 @@ def apply_profile(votes: list[dict], kind: str, now: dt.datetime | None = None) 
     return out
 
 
-# ---------------------------------------------------------------- sessions (US Eastern time)
+# ---------------------------------------------------------------- model version (frozen)
+# The models above are FROZEN as v1 on 2026-11-29: every accuracy number shown so far comes from the same
+# ~2 years of data the models were chosen on (in-sample, selection-biased; see AUDIT_REPORT.md M1). From
+# now on the live record is the real test, so the weights must not change silently. tests/ checks the
+# fingerprint below; changing PROFILES, LEAN_THRESHOLD or STRONG means bumping MODEL_VERSION on purpose.
+MODEL_VERSION = "v1"
+MODEL_FROZEN_ON = "2026-11-29"
+MODEL_FINGERPRINT = "b6297f0b4751"
 
+
+def model_fingerprint() -> str:
+    import hashlib
+    import json
+    blob = json.dumps({"profiles": PROFILES, "lean": LEAN_THRESHOLD, "strong": STRONG}, sort_keys=True)
+    return hashlib.sha256(blob.encode()).hexdigest()[:12]
+
+
+# ---------------------------------------------------------------- sessions (US Eastern time)
+# When each call is due (ET). A call made before this is a preview and is remade at this time; the first
+# call made at or after it is the official one, the only one that is graded.
+DUE = {"ny": dt.time(7, 35), "overnight": dt.time(17, 30), "asia": dt.time(17, 30), "sunday": dt.time(17, 15)}
+
+
+def due_time(kind: str, day: dt.date) -> dt.datetime:
+    return dt.datetime.combine(day, DUE[kind], ET)
+
+
+def deadline(kind: str, day: dt.date) -> dt.datetime:
+    """After this the call can't be graded from its intended start: it is marked delayed.
+    Sunday is graded from Friday's close, so its deadline is the Sunday 18:00 reopen."""
+    if kind == "sunday":
+        return dt.datetime.combine(day, dt.time(18, 0), ET)
+    return {"ny": ny_window, "overnight": overnight_window, "asia": asia_window}[kind](day)[0]
+
+
+# NY is 08:00-17:00, the same window the backtest measured (it used 08:20 until 2026-11-29, which in
+# practice graded from the 08:30 bar while the backtest measured from 08:00; see AUDIT_REPORT.md S1).
 def ny_window(day: dt.date) -> tuple[dt.datetime, dt.datetime]:
-    return dt.datetime.combine(day, dt.time(8, 20), ET), dt.datetime.combine(day, dt.time(17, 0), ET)
+    return dt.datetime.combine(day, dt.time(8, 0), ET), dt.datetime.combine(day, dt.time(17, 0), ET)
 
 
 def asia_window(evening: dt.date) -> tuple[dt.datetime, dt.datetime]:
@@ -243,9 +278,9 @@ def current_session(now: dt.datetime | None = None) -> dict:
     if t >= dt.time(18) or t < dt.time(2):
         start_day = now.date() if t >= dt.time(18) else now.date() - dt.timedelta(days=1)
         return {"name": "Asia", "open": True, "start": dt.datetime.combine(start_day, dt.time(18), ET)}
-    if t < dt.time(8, 20):
+    if t < dt.time(8, 0):
         return {"name": "London", "open": True, "start": dt.datetime.combine(now.date(), dt.time(2), ET)}
-    return {"name": "New York", "open": True, "start": dt.datetime.combine(now.date(), dt.time(8, 20), ET)}
+    return {"name": "New York", "open": True, "start": dt.datetime.combine(now.date(), dt.time(8, 0), ET)}
 
 
 def session_votes(kind: str, now: dt.datetime) -> list[dict]:

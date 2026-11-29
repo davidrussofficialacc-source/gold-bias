@@ -148,7 +148,10 @@ def upcoming_events() -> list[dict]:
     return [e for e in data.calendar() if dt.datetime.fromisoformat(e["time"]) >= now - dt.timedelta(hours=12)][:14]
 
 
-def make_call(kind: str, day: dt.date, replace: bool = False) -> dict:
+def make_call(kind: str, day: dt.date, replace: bool = False, trigger: str = "schedule") -> dict:
+    """Make a call. `replace` asks for a fresh one even if this day's call exists; the store decides
+    whether it becomes the official call (first one at/after the due time), replaces a preview, or is
+    kept as a re-run beside the official call, which is never overwritten (store.record_call)."""
     with _gen_lock:
         if not replace and store.get(kind, day):
             return store.get(kind, day)
@@ -205,11 +208,16 @@ def make_call(kind: str, day: dt.date, replace: bool = False) -> dict:
                    "gold_at_call": snap.get("gold", {}).get("last"), "research": research, "range": rng}
         if writeup["source"] == "template" and not AI_INLINE:
             payload.update(writeup_pending=True, writeup_extra=extra)
-        store.save(kind, day, start, end, combined, payload, replace=replace)
-        log(f"{kind} call for {day}: {combined['lean']} ({combined['score']:+.2f}), write-up by {writeup['source']}")
-        saved = store.get(kind, day)
-        call_alert(saved)
-        return saved
+        model = {"version": engine.MODEL_VERSION, "fingerprint": engine.model_fingerprint(),
+                 "frozen": engine.model_fingerprint() == engine.MODEL_FINGERPRINT}
+        status, saved = store.record_call(kind, day, start, end, combined, payload, created=now_et(),
+                                          due=engine.due_time(kind, day), deadline=engine.deadline(kind, day),
+                                          trigger=trigger, model=model)
+        log(f"{kind} call for {day} ({status}): {combined['lean']} ({combined['score']:+.2f}), "
+            f"write-up by {writeup['source']}")
+        if status != "rerun":
+            call_alert(saved)
+        return dict(saved, status=status)
 
 
 AI_INLINE = True        # local server: AI inline. cloud_run sets False so calls publish without waiting.
@@ -232,7 +240,7 @@ def finish_writeups(refresh_news: bool = False) -> int:
             continue                       # AI still unavailable: keep the template, try again next run
         p["writeup"] = w
         p.pop("writeup_pending", None)
-        store.update_payload(c["id"], p)
+        store.update_payload(c["id"], p, c.get("table", "calls"))
         done += 1
     log(f"AI pass: news by {news.get('provider') or news.get('source')}, {done} of {len(pending)} write-up(s) done")
     return done or (1 if refresh_news else 0)
@@ -257,13 +265,14 @@ def ensure(kind: str, day: dt.date, due: dt.datetime | None = None):
     if time.time() - _fail.get(key, 0) < 600:
         return
     have = store.get(kind, day)
-    early = bool(have and due and now_et() >= due and dt.datetime.fromisoformat(have["created"]) < due)
+    early = bool(have and due and now_et() >= due and not store._is_official(have, due))
     if have and not early:
         return
     try:
         if early:
             log(f"{kind} call for {day} was made early; remaking it at its scheduled time")
-        make_call(kind, day, replace=early)
+        late = now_et() > engine.deadline(kind, day)
+        make_call(kind, day, replace=early, trigger="catch-up" if late else "schedule")
     except Exception as e:
         _fail[key] = time.time()
         log(f"{kind} call for {day} failed:\n{traceback.format_exc(limit=3)}")
@@ -339,21 +348,21 @@ def weekly_recap(now: dt.datetime):
 def tick():
     now = now_et()
     wd, t, d = now.weekday(), now.time(), now.date()
-    at = lambda day, h, m: dt.datetime.combine(day, dt.time(h, m), ET)
-    if wd < 5 and dt.time(7, 35) <= t < dt.time(17):   # 07:35 leaves room for GitHub's schedule delays
-        ensure("ny", d, at(d, 7, 35))
-    if wd in (6, 0, 1, 2, 3) and t >= dt.time(17, 30):
-        ensure("overnight", d, at(d, 17, 30))
-        ensure("asia", d, at(d, 17, 30))
+    due = engine.due_time
+    if wd < 5 and engine.DUE["ny"] <= t < dt.time(17):   # 07:35 leaves room for GitHub's schedule delays
+        ensure("ny", d, due("ny", d))
+    if wd in (6, 0, 1, 2, 3) and t >= engine.DUE["overnight"]:
+        ensure("overnight", d, due("overnight", d))
+        ensure("asia", d, due("asia", d))
     if wd < 5 and t < dt.time(8):
         prev = d - dt.timedelta(days=1)
         if prev.weekday() in (6, 0, 1, 2, 3):
-            ensure("overnight", prev, at(prev, 17, 30))
+            ensure("overnight", prev, due("overnight", prev))
             if t < dt.time(2):                       # catch-up only while the Asia window is still open
-                ensure("asia", prev, at(prev, 17, 30))
+                ensure("asia", prev, due("asia", prev))
     # Sunday gap: a 10:00 preview, remade at 17:15 when the gold tokens have priced most of the weekend.
     if wd == 6 and dt.time(10) <= t < dt.time(18):
-        ensure("sunday", d, at(d, 17, 15))
+        ensure("sunday", d, due("sunday", d))
     n = store.grade_pending()
     if n:
         log(f"graded {n} call(s)")
@@ -425,12 +434,21 @@ def state():
                        "past": dt.datetime.fromisoformat(e["time"]) < now})
     sess = engine.current_session(now)
     sess.pop("start", None)
+    calls = {k: store.latest(k) for k in ("ny", "overnight", "asia", "sunday")}
     return {
         "now": now.isoformat(),
         "session": sess,
         "markets": {k: v for k, v in snap.items() if "last" in v},
         "series": data.intraday_series(),
-        "calls": {k: store.latest(k) for k in ("ny", "overnight", "asia", "sunday")},
+        "calls": calls,
+        # Re-runs made after the official call: shown beside it, never graded.
+        "reruns": {k: r for k in calls if calls[k] and (r := store.latest_rerun(k))
+                   and r["day"] == calls[k]["day"]
+                   and dt.datetime.fromisoformat(r["created"]) > dt.datetime.fromisoformat(calls[k]["created"])},
+        "model_version": {"version": engine.MODEL_VERSION, "frozen_on": engine.MODEL_FROZEN_ON,
+                          "fingerprint": engine.model_fingerprint(),
+                          "frozen": engine.model_fingerprint() == engine.MODEL_FINGERPRINT,
+                          "grading": store.GRADING},
         "live": live_read(),
         "levels": data.gold_levels(),
         "positioning": data.positioning(),
@@ -472,9 +490,9 @@ def run(kind: str):
     if kind not in ("ny", "overnight", "asia", "sunday"):
         raise HTTPException(404)
     day = target_day(kind)
-    call = make_call(kind, day, replace=True)
+    call = make_call(kind, day, replace=True, trigger="manual")
     data._cache.pop("live", None)
-    return {"ok": True, "day": day.isoformat(), "lean": call["lean"]}
+    return {"ok": True, "day": day.isoformat(), "lean": call["lean"], "status": call["status"]}
 
 
 @app.post("/api/refresh-news")

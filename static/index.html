@@ -142,6 +142,11 @@
     transition: width 1s var(--ease); }
   .progress-l { display: flex; justify-content: space-between; font-size: 11px; color: var(--dim); position: relative; }
   .meta { text-align: center; font-size: 11.5px; color: var(--dim); margin-top: 14px; position: relative; }
+  .meta .amber, .rerun .amber { color: var(--amber); font-weight: 600; }
+  .rerun { max-width: 420px; margin: 12px auto 0; padding: 10px 12px; border-radius: 12px; font-size: 12.5px; text-align: center;
+    border: 1px dashed var(--line2); color: var(--muted); position: relative; }
+  .rerun b.bullish { color: var(--bull); } .rerun b.bearish { color: var(--bear); } .rerun b.neutral { color: var(--neu); }
+  .rerun span { display: block; font-size: 11.5px; color: var(--dim); margin-top: 3px; }
   .rng { max-width: 420px; margin: 16px auto 0; position: relative; }
   .rng-h { display: flex; align-items: baseline; gap: 8px; font-size: 12px; color: var(--muted); }
   .rng-h b { color: var(--text); font-size: 14px; }
@@ -580,7 +585,14 @@ function renderHero() {
       <div class="progress-l"><span>${hmET(c.start)} ET</span><span>${hmET(c.end)} ET</span></div>`;
     const gap = comb.gap_points ? ` · gap ≈ ${comb.gap_points} pts` : "";
     extra += rangeHTML(c);
-    extra += `<div class="meta">${dayD(c.day)} · made ${tET(c.created)} · gold ${fmt(c.payload.gold_at_call)}${gap}</div>`;
+    const m = c.payload.meta || {};
+    const flag = m.official === false ? ` · <b class="amber">preview</b>, remade at ${tET(m.due)}`
+      : m.delayed ? ` · <b class="amber">delayed</b>: made after the session started` : "";
+    extra += `<div class="meta">${dayD(c.day)} · made ${tET(c.created)} · gold ${fmt(c.payload.gold_at_call)}${gap}${flag}
+      ${m.model ? ` · model ${esc(m.model.version)}${m.model.frozen ? "" : " (changed)"}` : ""}</div>`;
+    const rr = S.reruns && S.reruns[k];
+    if (rr) extra += `<div class="rerun">Re-run ${tET(rr.created)}: <b class="${rr.lean}">${rr.lean.toUpperCase()}</b> (${sgn(rr.score)})
+      <span>Not graded. The ${tET(c.created)} call above is the one that counts.</span></div>`;
   }
   $("hero").innerHTML = `<div class="hero-top"><span class="k">${LABEL[k]}</span><span class="status ${st.cls}">${st.text}</span></div>
     ${gaugeSVG(comb.score)}
@@ -971,8 +983,11 @@ async function runRemote(task, btn) {
       await load();
       if (S && S.now !== before && new Date(S.now).getTime() > started - 30000) {
         if (LABEL[task] && task !== "now") { sel = task; localStorage.setItem("sel", sel); renderCalls(); renderHero(); renderDetail(); showTab("today"); }
-        const c = S.calls[task];
-        toast(SHORT[task] ? `${SHORT[task]}: ${c ? c.lean.toUpperCase() : "updated"}${c && c.payload.writeup_pending ? " · AI write-up follows shortly" : ""}`
+        // After the official call, a run is kept as a re-run beside it (never replaces it).
+        const rr = S.reruns && S.reruns[task], fresh = rr && new Date(rr.created).getTime() > started - 30000;
+        const c = fresh ? rr : S.calls[task];
+        toast(SHORT[task] ? `${SHORT[task]}${fresh ? " re-run" : ""}: ${c ? c.lean.toUpperCase() : "updated"}`
+                            + (fresh ? " · not graded; the official call stays" : c && c.payload.writeup_pending ? " · AI write-up follows shortly" : "")
                           : "Updated");
         // Pick up the AI write-up when the second pass publishes it.
         [45000, 90000, 150000].forEach(ms => setTimeout(load, ms));

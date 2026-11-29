@@ -1,0 +1,25 @@
+name: tests
+
+# Unit tests for the live record, grading and sessions (tests/). No network, no secrets.
+on:
+  push:
+    branches: [main]
+    paths: ["*.py", "tests/**", "requirements.txt", ".github/workflows/tests.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install
+        run: pip install -q -r requirements.txt cryptography
+      - name: Run tests
+        run: python -m unittest discover -s tests -v

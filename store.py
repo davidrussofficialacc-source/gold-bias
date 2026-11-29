@@ -11,8 +11,6 @@ from pathlib import Path
 from data import ET, now_et, price_at
 
 DB = Path(__file__).parent / "data" / "gold_bias.db"
-FLAT_BAND = 0.001      # moves under 0.10% count as flat for a directional call
-NEUTRAL_BAND = 0.004   # a neutral call is right if gold moved less than 0.40%
 _lock = threading.Lock()
 
 
@@ -43,6 +41,98 @@ def init():
         c.execute("""CREATE TABLE IF NOT EXISTS alerts (
             seq INTEGER PRIMARY KEY AUTOINCREMENT, key TEXT UNIQUE NOT NULL, at TEXT NOT NULL,
             kind TEXT NOT NULL, title TEXT NOT NULL, body TEXT NOT NULL)""")
+        # Append-only archive: every call that is NOT the graded one (previews that were superseded, and
+        # re-runs after the official call). Nothing here is ever graded or deleted.
+        c.execute("""CREATE TABLE IF NOT EXISTS call_versions (
+            vid INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, day TEXT NOT NULL,
+            created TEXT NOT NULL, archived TEXT NOT NULL, reason TEXT NOT NULL,
+            lean TEXT NOT NULL, score REAL NOT NULL, payload TEXT NOT NULL)""")
+
+
+# ---------------------------------------------------------------- the live record (append-only)
+#
+# One official call per (kind, day): the first call made at or after its due time (engine.DUE). Only it
+# is graded. A call made before the due time is a preview; when the official one is made, the preview is
+# moved to call_versions, never deleted. A re-run after the official call goes to call_versions and does
+# not touch the official call. (Before 2026-11-29, re-runs replaced the published call; AUDIT_REPORT G1.)
+
+GRADING = {"version": 1, "flat_band": 0.001, "neutral_band": 0.004,
+           "ref": "open of the first 15m bar at/after max(session start, call time); Sunday: last price before Fri 17:00",
+           "end": "close of the last 15m bar before session end"}
+
+
+def _fingerprint(lean: str, score: float, payload: dict) -> str:
+    """Hash of what the call said (not its write-up text, which the AI pass fills in later)."""
+    import hashlib
+    rng = {k: v for k, v in (payload.get("range") or {}).items() if k not in ("inside", "moved")} or None
+    keep = {"lean": lean, "score": score, "votes": payload.get("votes"), "range": rng,
+            "combined": payload.get("combined")}
+    return hashlib.sha256(json.dumps(keep, sort_keys=True, default=str).encode()).hexdigest()[:16]
+
+
+def unchanged(row: dict) -> bool | None:
+    """True if what the call said still matches the fingerprint taken when it was made (None: no fingerprint)."""
+    meta = row["payload"].get("meta") or {}
+    if "fingerprint" not in meta:
+        return None
+    return meta["fingerprint"] == _fingerprint(row["lean"], row["score"], row["payload"])
+
+
+def _is_official(row: dict, due: dt.datetime) -> bool:
+    meta = row["payload"].get("meta") if isinstance(row.get("payload"), dict) else None
+    if meta and "official" in meta:
+        return bool(meta["official"])
+    return dt.datetime.fromisoformat(row["created"]) >= due          # rows made before meta existed
+
+
+def record_call(kind: str, day: dt.date, start: dt.datetime, end: dt.datetime, combined: dict, payload: dict,
+                created: dt.datetime, due: dt.datetime, deadline: dt.datetime, trigger: str,
+                model: dict) -> tuple[str, dict]:
+    """Store a new call without ever overwriting an official one. Returns (status, row), status being
+    'official', 'preview' or 'rerun' (kept in call_versions only)."""
+    official = created >= due
+    payload = dict(payload)
+    payload["meta"] = {"official": official, "trigger": trigger, "due": due.isoformat(),
+                       "created": created.isoformat(), "deadline": deadline.isoformat(),
+                       "delayed": created > deadline,
+                       "delay_min": round((created - due).total_seconds() / 60, 1) if official else None,
+                       "model": model, "grading": GRADING["version"],
+                       "fingerprint": _fingerprint(combined["lean"], combined["score"], payload)}
+    with _lock, _conn() as c:
+        cur = c.execute("SELECT * FROM calls WHERE kind=? AND day=?", (kind, day.isoformat())).fetchone()
+        cur = _row(cur) if cur else None
+        if cur and _is_official(cur, due):
+            c.execute("""INSERT INTO call_versions (kind, day, created, archived, reason, lean, score, payload)
+                         VALUES (?,?,?,?,?,?,?,?)""",
+                      (kind, day.isoformat(), created.isoformat(), created.isoformat(), "re-run after the official call",
+                       combined["lean"], combined["score"], json.dumps(payload)))
+            vid = c.execute("SELECT last_insert_rowid()").fetchone()[0]
+            return "rerun", {"vid": vid, "kind": kind, "day": day.isoformat(), "created": created.isoformat(),
+                             "start": start.isoformat(), "end": end.isoformat(), "lean": combined["lean"],
+                             "score": combined["score"], "payload": payload}
+        if cur:
+            c.execute("""INSERT INTO call_versions (kind, day, created, archived, reason, lean, score, payload)
+                         VALUES (?,?,?,?,?,?,?,?)""",
+                      (kind, day.isoformat(), cur["created"], created.isoformat(),
+                       "preview superseded by the official call" if official else "preview superseded by a newer preview",
+                       cur["lean"], cur["score"], json.dumps(cur["payload"])))
+            c.execute("DELETE FROM calls WHERE id=?", (cur["id"],))
+        c.execute("""INSERT INTO calls (kind, day, created, start, "end", lean, score, confidence, payload)
+                     VALUES (?,?,?,?,?,?,?,?,?)""",
+                  (kind, day.isoformat(), created.isoformat(), start.isoformat(), end.isoformat(),
+                   combined["lean"], combined["score"], combined["confidence"], json.dumps(payload)))
+    return ("official" if official else "preview"), get(kind, day)
+
+
+def latest_rerun(kind: str) -> dict | None:
+    with _conn() as c:
+        r = c.execute("SELECT * FROM call_versions WHERE kind=? AND reason LIKE 're-run%' ORDER BY vid DESC LIMIT 1",
+                      (kind,)).fetchone()
+    if not r:
+        return None
+    d = dict(r)
+    d["payload"] = json.loads(d["payload"])
+    return d
 
 
 LABELS = {"ny": "New York", "overnight": "Overnight", "asia": "Asia", "sunday": "Sunday gap"}
@@ -61,15 +151,6 @@ def alerts(limit: int = 30) -> list[dict]:
         return [dict(r) for r in c.execute("SELECT * FROM alerts ORDER BY seq DESC LIMIT ?", (limit,))]
 
 
-def save(kind: str, day: dt.date, start: dt.datetime, end: dt.datetime, combined: dict, payload: dict, replace=False):
-    with _lock, _conn() as c:
-        verb = "INSERT OR REPLACE" if replace else "INSERT OR IGNORE"
-        c.execute(f"""{verb} INTO calls (kind, day, created, start, "end", lean, score, confidence, payload)
-                      VALUES (?,?,?,?,?,?,?,?,?)""",
-                  (kind, day.isoformat(), now_et().isoformat(), start.isoformat(), end.isoformat(),
-                   combined["lean"], combined["score"], combined["confidence"], json.dumps(payload)))
-
-
 def _row(r) -> dict:
     d = dict(r)
     d["payload"] = json.loads(d["payload"])
@@ -77,16 +158,23 @@ def _row(r) -> dict:
 
 
 def pending_writeups() -> list[dict]:
-    """Calls published with a quick template write-up, waiting for the AI text."""
+    """Calls (and re-runs) published with a quick template write-up, waiting for the AI text."""
     with _conn() as c:
-        rows = c.execute("""SELECT * FROM calls WHERE payload LIKE '%"writeup_pending": true%'
-                            ORDER BY start DESC LIMIT 10""").fetchall()
-    return [_row(r) for r in rows]
+        rows = [dict(_row(r), table="calls") for r in c.execute(
+            """SELECT * FROM calls WHERE payload LIKE '%"writeup_pending": true%' ORDER BY start DESC LIMIT 10""")]
+        rows += [dict(_row(r), table="call_versions", id=r["vid"]) for r in c.execute(
+            """SELECT * FROM call_versions WHERE payload LIKE '%"writeup_pending": true%' ORDER BY vid DESC LIMIT 4""")]
+    return rows
 
 
-def update_payload(cid: int, payload: dict):
+def update_payload(cid: int, payload: dict, table: str = "calls"):
+    """Only the write-up text and grading details are ever added this way; meta.fingerprint covers what
+    the call said, so any later change to lean, score, votes or range would show up."""
     with _lock, _conn() as c:
-        c.execute("UPDATE calls SET payload=? WHERE id=?", (json.dumps(payload), cid))
+        if table == "call_versions":
+            c.execute("UPDATE call_versions SET payload=? WHERE vid=?", (json.dumps(payload), cid))
+        else:
+            c.execute("UPDATE calls SET payload=? WHERE id=?", (json.dumps(payload), cid))
 
 
 def get(kind: str, day: dt.date) -> dict | None:
@@ -159,8 +247,18 @@ def stats() -> dict:
     return out
 
 
+def outcome(lean: str, move: float, rules: dict = GRADING) -> str:
+    """Grading rule v1. Directional: flat if |move| < flat_band, else win when gold moved the called way.
+    Neutral: win if |move| < neutral_band. (Exactly at a band counts as outside it.)"""
+    if lean == "neutral":
+        return "win" if abs(move) < rules["neutral_band"] else "loss"
+    if abs(move) < rules["flat_band"]:
+        return "flat"
+    return "win" if (move > 0) == (lean == "bullish") else "loss"
+
+
 def grade_pending() -> int:
-    """Grade every call whose window has closed. Returns how many were graded."""
+    """Grade every official call whose window has closed. Returns how many were graded."""
     now = now_et()
     with _conn() as c:
         rows = c.execute("SELECT * FROM calls WHERE result IS NULL").fetchall()
@@ -169,6 +267,11 @@ def grade_pending() -> int:
         start, end = dt.datetime.fromisoformat(r["start"]), dt.datetime.fromisoformat(r["end"])
         created = dt.datetime.fromisoformat(r["created"])
         if now < end + dt.timedelta(minutes=20):
+            continue
+        p = json.loads(r["payload"])
+        if (p.get("meta") or {}).get("official") is False:
+            # A preview that was never replaced by an official call (the scheduled run failed): not graded.
+            _set(r["id"], None, None, None, "unofficial")
             continue
         if r["kind"] == "sunday":
             ref = price_at("GC=F", start, "before")          # Friday's last price
@@ -181,15 +284,15 @@ def grade_pending() -> int:
             continue
         move = fin[0] / ref[0] - 1
         lean = r["lean"]
-        if lean == "neutral":
-            result = "win" if abs(move) < NEUTRAL_BAND else "loss"
-        elif abs(move) < FLAT_BAND:
-            result = "flat"
-        else:
-            result = "win" if (move > 0) == (lean == "bullish") else "loss"
+        result = outcome(lean, move)
         _set(r["id"], ref[0], fin[0], move, result)
         graded += 1
-        p = json.loads(r["payload"])
+        p["grade"] = {"version": GRADING["version"], "flat_band": GRADING["flat_band"],
+                      "neutral_band": GRADING["neutral_band"], "graded_at": now.isoformat(),
+                      "ref_price": ref[0], "ref_time": ref[1].isoformat(), "end_price": fin[0],
+                      "end_time": fin[1].isoformat(), "move": move, "result": result,
+                      "delayed": (p.get("meta") or {}).get("delayed", created > start and r["kind"] != "sunday")}
+        update_payload(r["id"], p)
         rng, size = p.get("range"), ""
         if rng:
             # The range is about size: did the session close within ±half of where it started?

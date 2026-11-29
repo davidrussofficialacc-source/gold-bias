@@ -91,7 +91,7 @@ def main():
             server.log(f"news refreshed by {r.get('provider') or r.get('source')}")
             data._cache.pop("live", None)
         else:
-            server.make_call(a.task, server.target_day(a.task), replace=True)
+            server.make_call(a.task, server.target_day(a.task), replace=True, trigger="manual")
             store.grade_pending()
     if a.phase == "ai":
         if not server.finish_writeups(refresh_news=a.task == "news"):
