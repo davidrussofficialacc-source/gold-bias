@@ -153,8 +153,8 @@ def main():
     (out / "data.enc").write_text(vault.encrypt(buf.getvalue(), pw))
     # Past briefs, for the app's date picker (loaded only when you look back, so polling stays small).
     (out / "briefs.enc").write_text(vault.encrypt(json.dumps(store.briefs(), default=str).encode(), pw))
-    calls = {k: (v["lean"] if v else None) for k, v in st["calls"].items()}
-    print(f"published: live {st['live']['combined']['lean']}, calls {calls}, AI {st['ai']['label']}")
+    # Run logs of a public repo are public: say that it worked, never what the calls are.
+    print(f"published ({sum(1 for v in st['calls'].values() if v)} calls in the encrypted data)")
 
 
 if __name__ == "__main__":

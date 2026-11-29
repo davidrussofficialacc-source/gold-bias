@@ -141,6 +141,35 @@ class MonthlyReport(TempDB):
         self.assertIn("in-sample", body)
 
 
+class PublicLogsStayQuiet(unittest.TestCase):
+    """GitHub Actions logs of a public repo are public: the server log must not print there."""
+
+    def test_no_printing_in_github_actions(self):
+        import contextlib
+        import io
+        import os
+        saved = os.environ.get("GITHUB_ACTIONS")
+        try:
+            os.environ["GITHUB_ACTIONS"] = "true"
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                server.log("asia call for 2026-12-01 (official): bullish (+0.21)")
+            self.assertEqual(out.getvalue(), "")
+            self.assertIn("bullish (+0.21)", server.log_lines[-1])          # still kept for the encrypted state
+        finally:
+            if saved is None:
+                os.environ.pop("GITHUB_ACTIONS", None)
+            else:
+                os.environ["GITHUB_ACTIONS"] = saved
+
+    def test_cloud_run_prints_nothing_about_calls(self):
+        src = (Path(__file__).resolve().parents[1] / "cloud_run.py").read_text(encoding="utf-8")
+        prints = [ln for ln in src.splitlines() if "print(" in ln]
+        for ln in prints:
+            self.assertNotIn("lean", ln)
+            self.assertNotIn("calls}", ln)
+
+
 class SessionReplayPath(TempDB):
     def test_graded_call_keeps_its_path(self):
         d = dt.date(2020, 1, 2)

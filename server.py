@@ -9,6 +9,7 @@ import datetime as dt
 import hashlib
 import hmac
 import html
+import os
 import threading
 import time
 import traceback
@@ -132,7 +133,10 @@ log_lines: list[str] = []
 
 def log(msg: str):
     line = f"{now_et():%Y-%m-%d %H:%M:%S} ET  {msg}"
-    print(line, flush=True)
+    # GitHub Actions logs of a public repo are public, and these lines name the calls (lean, score). In the cloud
+    # they only go into log_lines, which is published encrypted; locally they're printed as before.
+    if os.environ.get("GITHUB_ACTIONS") != "true":
+        print(line, flush=True)
     log_lines.append(line)
     del log_lines[:-100]
 
