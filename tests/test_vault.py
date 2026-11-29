@@ -55,6 +55,23 @@ class Vault(unittest.TestCase):
             with self.assertRaises(Exception):
                 vault.decrypt(bad, PW)
 
+    def test_new_files_use_600k_and_old_310k_files_still_open(self):
+        self.assertEqual(self.d["rounds"], 600_000)
+        saved = vault.ROUNDS
+        try:
+            vault.ROUNDS = 310_000                                   # a file written before the change
+            old = vault.encrypt(b"old data", PW)
+        finally:
+            vault.ROUNDS = saved
+        self.assertEqual(json.loads(old)["rounds"], 310_000)
+        self.assertEqual(vault.decrypt(old, PW), b"old data")        # read with the rounds stored in the file
+
+    def test_unsupported_format_or_rounds_refused(self):
+        for bad in (dict(self.d, v=2), dict(self.d, kdf="scrypt"), dict(self.d, rounds=1000),
+                    dict(self.d, rounds=50_000_000), dict(self.d, rounds="600000")):
+            with self.assertRaises(ValueError, msg=str({k: bad[k] for k in ("v", "kdf", "rounds")})):
+                vault.decrypt(json.dumps(bad), PW)
+
     def test_android_fixture_is_the_same_format(self):
         # android/.../state.enc was written by vault.py with "test-password"; the phone decrypts it in VaultTest.
         state = json.loads(vault.decrypt(FIXTURE.read_text(), "test-password"))

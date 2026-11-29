@@ -2,6 +2,9 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<!-- Content-Security-Policy: no scripts, fonts or connections except this site, Google Fonts and the trigger worker.
+     Even if hostile text slipped into the page (e.g. a news feed), it couldn't load code or send data anywhere else. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self' https://gold-bias-trigger.davidrussofficialacc.workers.dev; object-src 'none'; base-uri 'none'; form-action 'self'">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#0b0b0d">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -433,7 +436,9 @@
 
 <script>
 const $ = id => document.getElementById(id);
-const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+// Links from news feeds: only plain web links. A "javascript:" link in a feed would otherwise run on tap.
+const safeUrl = u => { try { const x = new URL(String(u)); return /^https?:$/.test(x.protocol) ? x.href : "#"; } catch { return "#"; } };
 const pct = (x, d = 2) => x == null ? "—" : (x >= 0 ? "+" : "") + (x * 100).toFixed(d) + "%";
 const fmt = (x, d = 1) => x == null ? "—" : Number(x).toLocaleString("en-US", {minimumFractionDigits: d, maximumFractionDigits: d});
 const sgn = (x, d = 2) => (x >= 0 ? "+" : "") + Number(x).toFixed(d);
@@ -771,7 +776,7 @@ function renderNews() {
   $("themes").textContent = N.themes || "";
   const items = [...N.items].sort((a, b) => (b.key - a.key) || (b.time > a.time ? 1 : -1));
   const shown = newsAll ? items : items.slice(0, 12);
-  $("news").innerHTML = (shown.map(h => `<a class="nw ${h.lean || ""} ${N.source === "ai" && !h.key ? "dimmed" : ""}" href="${esc(h.link)}" target="_blank" rel="noopener">
+  $("news").innerHTML = (shown.map(h => `<a class="nw ${h.lean || ""} ${N.source === "ai" && !h.key ? "dimmed" : ""}" href="${esc(safeUrl(h.link))}" target="_blank" rel="noopener noreferrer">
       <div class="tt">${esc(h.title)}${h.lean ? `<span class="lean-tag ${h.lean}">${h.lean}</span>` : ""}</div>
       <div class="meta2">${esc(h.source)} · ${tET(h.time)}</div>
       ${h.why && h.why !== "keyword match" ? `<div class="why">${esc(h.why)}</div>` : ""}</a>`).join("") || `<p class="empty">No headlines.</p>`)
@@ -949,6 +954,9 @@ const STATE_URL = window.GB_STATE_URL || "";
 const b64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
 async function decryptBlob(text, pw) {
   const d = JSON.parse(text);
+  // Same checks as vault.py: known format, and a sane key-stretching cost taken from the file itself.
+  if (d.v !== 1 || d.kdf !== "pbkdf2-sha256" || !Number.isInteger(d.rounds) || d.rounds < 100000 || d.rounds > 5000000)
+    throw new Error("unsupported encrypted file");
   const base = await crypto.subtle.importKey("raw", new TextEncoder().encode(pw), "PBKDF2", false, ["deriveKey"]);
   const key = await crypto.subtle.deriveKey({name: "PBKDF2", salt: b64(d.salt), iterations: d.rounds, hash: "SHA-256"},
                                             base, {name: "AES-GCM", length: 256}, false, ["decrypt"]);

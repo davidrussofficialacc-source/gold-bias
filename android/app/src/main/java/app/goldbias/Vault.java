@@ -25,6 +25,11 @@ public final class Vault {
         byte[] iv = b64.decode(d.getString("iv"));
         byte[] ct = b64.decode(d.getString("ct"));
         int rounds = d.getInt("rounds");
+        // Same checks as vault.py: known format, and a sane key-stretching cost (600k since 2026-11-29).
+        if (d.optInt("v", 0) != 1 || !"pbkdf2-sha256".equals(d.optString("kdf"))
+                || rounds < 100_000 || rounds > 5_000_000) {
+            throw new IllegalArgumentException("unsupported encrypted file");
+        }
 
         PBEKeySpec spec = new PBEKeySpec(password.toCharArray(), salt, rounds, 256);
         byte[] key = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(spec).getEncoded();

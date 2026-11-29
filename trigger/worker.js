@@ -7,6 +7,7 @@
 // Secret GH_TOKEN: a fine-grained GitHub token with "Actions: Read and write" on the gold-bias repo only.
 
 import { DurableObject } from "cloudflare:workers";
+import { enc, hex, validSignature as checkSig, decideRun, expiredNonces } from "./auth.js";
 
 const WORKFLOW = "gold-bias.yml";
 
@@ -45,22 +46,12 @@ async function dispatch(env, task = "auto") {
 // ---- in-app "Run" buttons: POST /run {task, ts, sig}
 // sig = HMAC-SHA256(key = RUN_KEY, message = `${task}|${ts}`). RUN_KEY (a worker secret) is
 // SHA-256("gold-bias-run:" + app password), which the phone computes from the password it already
-// holds. The password itself is never sent or stored here; signatures expire after 5 minutes.
+// holds. The password itself is never sent or stored here. Signatures expire after 5 minutes, each /run
+// signature works once, and each task has a 20 s cooldown (auth.js).
 const TASKS = ["auto", "ny", "overnight", "asia", "sunday", "news"];
 const ORIGIN = "https://davidrussofficialacc-source.github.io";
-const enc = new TextEncoder();
-const hex = buf => [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, "0")).join("");
 
-async function validSignature(env, message, ts, sig) {
-  if (!env.RUN_KEY || typeof sig !== "string") return false;
-  if (!Number.isFinite(ts) || Math.abs(Date.now() - ts) > 5 * 60 * 1000) return false;
-  const key = await crypto.subtle.importKey("raw", enc.encode(env.RUN_KEY), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
-  const want = hex(await crypto.subtle.sign("HMAC", key, enc.encode(message)));
-  if (want.length !== sig.length) return false;
-  let diff = 0;
-  for (let i = 0; i < want.length; i++) diff |= want.charCodeAt(i) ^ sig.charCodeAt(i);
-  return diff === 0;
-}
+const validSignature = (env, message, ts, sig) => checkSig(env.RUN_KEY, message, ts, sig);
 
 const CORS = {
   "Access-Control-Allow-Origin": ORIGIN,
@@ -90,6 +81,18 @@ export class StateStore extends DurableObject {
   async load() {
     const m = await this.ctx.storage.get(["ts", "iv", "text"]);
     return { ts: m.get("ts"), iv: m.get("iv"), text: m.get("text") };
+  }
+  // One-time /run signatures and a per-task cooldown. A Durable Object handles one request at a time, so two
+  // copies of the same request can't both get through.
+  async claimRun(sig, task) {
+    const now = Date.now();
+    const got = await this.ctx.storage.get([`n:${sig}`, `last:${task}`]);
+    const verdict = decideRun(got.get(`n:${sig}`), got.get(`last:${task}`), now);
+    if (verdict !== "ok") return verdict;
+    await this.ctx.storage.put({ [`n:${sig}`]: now, [`last:${task}`]: now });
+    const old = expiredNonces(await this.ctx.storage.list({ prefix: "n:" }), now);
+    if (old.length) await this.ctx.storage.delete(old);
+    return "ok";
   }
 }
 
@@ -131,6 +134,9 @@ export default {
       const { task, ts, sig } = body || {};
       if (!TASKS.includes(task)) return cors({ ok: false, error: "unknown task" }, 400);
       if (!(await validSignature(env, `${task}|${Number(ts)}`, Number(ts), sig))) return cors({ ok: false, error: "not authorised" }, 401);
+      const verdict = await env.STATE.get(env.STATE.idFromName("main")).claimRun(sig, task);
+      if (verdict === "replay") return cors({ ok: false, error: "this request was already used" }, 409);
+      if (verdict === "cooldown") return cors({ ok: false, error: "that run was just started; try again in a few seconds" }, 429);
       const ok = await dispatch(env, task);
       return cors(ok ? { ok: true, task } : { ok: false, error: "GitHub refused the run" }, ok ? 200 : 502);
     }

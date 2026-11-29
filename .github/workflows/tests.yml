@@ -4,7 +4,7 @@ name: tests
 on:
   push:
     branches: [main]
-    paths: ["*.py", "tests/**", "requirements.txt", ".github/workflows/tests.yml"]
+    paths: ["*.py", "tests/**", "requirements*.txt", "requirements.lock", "trigger/**", ".github/workflows/tests.yml"]
   workflow_dispatch:
 
 permissions:
@@ -21,5 +21,10 @@ jobs:
           cache: pip
       - name: Install
         run: pip install -q -r requirements.txt cryptography
+      - name: Installed versions
+        run: pip freeze
       - name: Run tests
         run: python -m unittest discover -s tests -v
+      - name: Worker auth tests (Node, no dependencies)
+        working-directory: trigger
+        run: node --test
