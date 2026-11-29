@@ -176,9 +176,16 @@ def make_call(kind: str, day: dt.date, replace: bool = False) -> dict:
             f"{pos['net_pct_oi']}% of open interest as of {pos['date']}, {pos['rank_3y']}th percentile of the "
             f"last 3 years, {pos['week_change_pct_oi']:+} pts on the week.")
         if kind == "sunday" and "gold" in snap and "last" in snap["gold"]:
-            gap = snap["gold"]["last"] * (0.0015 + 0.0025 * abs(combined["score"]))
+            # Typical size from the backtest: weekends after a big Friday move (>= 0.6%) moved more.
+            gs = engine.MODEL_STATS.get("models", {}).get("sunday", {}).get("gap_size")
+            if gs:
+                big = abs(snap["gold"].get("chg1", 0)) * 100 >= gs["big_friday_threshold_pct"]
+                gap = snap["gold"]["last"] * gs["big_friday_pct" if big else "quiet_friday_pct"] / 100
+            else:
+                gap = snap["gold"]["last"] * (0.0015 + 0.0025 * abs(combined["score"]))
             combined["gap_points"] = round(gap, 1)
-            extra += f"\nEstimated gap size: about {gap:.0f} points {'up' if combined['score'] > 0 else 'down'}."
+            extra += (f"\nTypical gap size for a weekend like this (median in testing): about {gap:.0f} points. "
+                      f"Direction: Sunday calls tested close to a coin flip.")
         writeup = ai.write_call(kind, combined, votes, levels, news, evs, extra)
         payload = {"combined": combined, "votes": votes, "writeup": writeup, "levels": levels,
                    "events": evs, "news_themes": news.get("themes"), "news_source": news.get("source"),

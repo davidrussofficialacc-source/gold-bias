@@ -725,13 +725,16 @@ function renderAccuracy() {
   const my = d => new Date(d + "T12:00:00Z").toLocaleDateString("en-US", {timeZone: "UTC", month: "short", year: "numeric"});
   $("accsrc").textContent = `${my(S.model.tested_from)} → ${my(S.model.tested_to)}`;
   const p = x => x == null ? "—" : Math.round(x * 100) + "%";
-  $("acc").innerHTML = ["overnight", "ny"].filter(k => M[k]).map(k => {
-    const m = M[k], ab = m.always_bullish;
+  $("acc").innerHTML = ["overnight", "ny", "sunday"].filter(k => M[k]).map(k => {
+    const m = M[k], ab = m.always_bullish, gs = m.gap_size, pl = m.proxy_long;
     return `<div class="accrow"><div class="t">${SHORT[k]} calls</div><div class="big">${p(m.all.hit)}</div>
       <div class="accbar"><i style="width:${m.all.hit * 100}%"></i><u style="left:${ab * 100}%" title="always bullish"></u></div>
       <div class="sub2">Strong calls <b>${p(m.strong.hit)}</b> (${m.strong.n}) · weak ${p(m.weak.hit)} (${m.weak.n}) · "always bullish" would get ${p(ab)} (white mark)</div>
-      <div class="sub2">Each half of the test period on its own: ${p(m.halves[0].hit)} and ${p(m.halves[1].hit)}</div></div>`;
-  }).join("") + `<div class="sub2 muted" style="font-size:12px">Sunday gap calls and the news factor can't be tested: there's no free history for them.
+      <div class="sub2">Each half of the test period on its own: ${p(m.halves[0].hit)} and ${p(m.halves[1].hit)}</div>
+      ${pl ? `<div class="sub2">Over ${pl.weekends} weekends since ${pl.from.slice(0, 4)} (approximate): ${p(pl.all.hit)}, vs ${p(pl.always_bullish)} for "always bullish"</div>` : ""}
+      ${gs ? `<div class="sub2">Typical gap: ${gs.quiet_friday_pct.toFixed(2)}% after a quiet Friday, ${gs.big_friday_pct.toFixed(2)}% after a big one (Friday move ${gs.big_friday_threshold_pct}% or more)</div>` : ""}
+      ${m.note ? `<div class="sub2" style="color:var(--gold)">${esc(m.note)}</div>` : ""}</div>`;
+  }).join("") + `<div class="sub2 muted" style="font-size:12px">The news factor can't be tested: there's no free headline history.
     These are test results on past data, not a promise. The live record above shows how it really does.</div>`;
 }
 

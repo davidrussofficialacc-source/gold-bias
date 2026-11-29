@@ -133,6 +133,11 @@ PROFILES = {
     "overnight": {"dxy": -1.0, "rates": -1.0, "real": -1.0, "drift": 1.0, "news": 0.5, "session": 1.0,
                   "gold_day": 0, "vix": 0, "equities": 0, "trend": 0, "momentum": 0, "silver": 0, "pin": 0,
                   "overnight": 0},
+    # Sunday gap: tested on ~750 weekends (daily proxy) and ~100 exact ones. No factor predicted the
+    # direction, and no alternative did better, so the hand-set weights stay and the app shows the call's
+    # coin-flip test result. Friday's move does predict the gap's SIZE (see server.make_call).
+    "sunday": {"trend": 1.5, "momentum": 1.0, "friday": 1.0, "btc": 0.75, "fri_call": 0.75, "news": 1.0,
+               "gold_day": 0, "drift": 0},
 }
 REVERSAL_NOTE = (" Backtest: overnight, gold has tended to reverse this daytime effect, "
                  "so this vote is flipped.")

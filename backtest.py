@@ -10,6 +10,9 @@ Tests two things:
   C. Overnight: votes from day t's close -> gold from 18:00 to 08:00 ET (same 2 years).
 B and C compare the original hand-set weights with the app's current weights (engine.PROFILES).
 
+  D. The app's current NY / overnight / Sunday models, strong vs weak calls -> model_stats.json (shown in the app).
+  E. Sunday reopen gap: ~15 years of weekends (daily proxy) plus the exact graded window (2 years hourly).
+
 Not testable here: the news vote (no free headline history) and the options pin (no options history).
 Results are saved to data/backtest.json.
 """
@@ -224,7 +227,70 @@ def bucket(s: pd.Series, r: pd.Series, lo: float, hi: float) -> dict:
             "ci95": round(1.96 * math.sqrt(0.25 / n), 4) if n else None}
 
 
-def model_stats(V2, r2, V3, r3):
+# ---------------------------------------------------------------- E: Sunday reopen gap
+
+SUNDAY_KEYS = ("trend", "momentum", "friday", "btc")
+
+
+def sunday_datasets(daily: pd.DataFrame):
+    """Weekend votes as of Friday's close -> two targets:
+      long:  Friday's daily close -> Monday's daily open (the Sunday 18:00 ET reopen), 2010 onward.
+             A proxy: Yahoo's Friday 'close' is the 13:30 ET settlement, not the 17:00 last trade.
+      exact: last price before Fri 17:00 ET -> last price before Sun 19:00 ET, the window the app grades
+             (hourly data, ~2 years)."""
+    snaps = dict(snaps_from_daily(daily))
+    g = yf.Ticker("GC=F").history(start=START, interval="1d", auto_adjust=False)
+    g.index = pd.to_datetime(g.index.date)
+    g = g[~g.index.duplicated(keep="last")]
+    btc = yf.Ticker("BTC-USD").history(start="2014-01-01", interval="1d", auto_adjust=False)["Close"]
+    btc.index = pd.to_datetime(btc.index.date)
+    rows, days = [], list(g.index)
+    for i, d in enumerate(days[:-1]):
+        m = days[i + 1]
+        if d.weekday() != 4 or m.weekday() != 0 or (m - d).days != 3 or d not in snaps:
+            continue                                   # Fridays followed by a normal Monday only
+        s, sat = snaps[d], d + pd.Timedelta(days=1)
+        b = float(btc.loc[sat] / btc.loc[d] - 1) if (d in btc.index and sat in btc.index) else None
+        vs = {v["key"]: v["value"] for v in engine.macro_votes(s, {}) if v["key"] in ("trend", "momentum")}
+        rows.append({"date": d, "gap": float(g.loc[m, "Open"]) / float(g.loc[d, "Close"]) - 1, **vs,
+                     "friday": engine.clamp(s["gold"]["chg1"] / 0.012),
+                     "btc": engine.clamp(b / 0.04) if b is not None else 0.0})
+    L = pd.DataFrame(rows).set_index("date")
+    h = yf.Ticker("GC=F").history(period="730d", interval="1h", auto_adjust=False).dropna(subset=["Close"])
+    h.index = h.index.tz_convert(ET)
+    exact = {}
+    for d in L.index:
+        fri = pd.Timestamp(d.date(), tz=ET)
+        a = h[(h.index >= fri) & (h.index < fri + pd.Timedelta(hours=17))]
+        sun = fri + pd.Timedelta(days=2)
+        z = h[(h.index >= sun + pd.Timedelta(hours=18)) & (h.index < sun + pd.Timedelta(hours=19))]
+        if len(a) and len(z):
+            exact[d] = float(z["Close"].iloc[-1]) / float(a["Close"].iloc[-1]) - 1
+    return L, pd.Series(exact, dtype=float)
+
+
+def sunday_section(daily: pd.DataFrame) -> dict:
+    L, E = sunday_datasets(daily)
+    w = {k: v for k, v in engine.PROFILES["sunday"].items() if k in SUNDAY_KEYS and v}
+    print(f"\nE. SUNDAY GAP  long proxy {L.index[0].date()} → {L.index[-1].date()} ({len(L)} weekends), "
+          f"exact window {E.index[0].date()} → {E.index[-1].date()} ({len(E)} weekends)")
+    for title, V, r in (("long proxy (Fri close → Sun reopen)", L, L["gap"]), ("exact (Fri 17:00 → Sun 19:00)", L.loc[E.index], E)):
+        fs = factor_stats(V[list(SUNDAY_KEYS)], r)
+        print(f"  {title}: " + "  ".join(f"{k} IC {fs[k]['ic']:+.3f} (t {fs[k]['t']:+.1f})" for k in SUNDAY_KEYS))
+    V = L.loc[E.index]
+    s, a, big = score(V, w), E.abs(), V["friday"].abs() >= 0.5      # |Friday move| >= 0.6%
+    sl = score(L, w)
+    gap = {"quiet_friday_pct": round(float(a[~big].median()) * 100, 3), "big_friday_pct": round(float(a[big].median()) * 100, 3),
+           "n": int(len(a)), "big_friday_threshold_pct": 0.6}
+    print(f"  gap size (median |move|): after a quiet Friday {gap['quiet_friday_pct']:.2f}%, after a big Friday "
+          f"{gap['big_friday_pct']:.2f}%")
+    return {"V": V, "r": E, "s": s, "gap_size": gap,
+            "proxy_long": {"weekends": int(len(L)), "from": str(L.index[0].date()), "all": bucket(sl, L["gap"], 0, 9),
+                           "always_bullish": round(float(((L["gap"] > 0) & (L["gap"].abs() >= FLAT)).sum()
+                                                         / (L["gap"].abs() >= FLAT).sum()), 4)}}
+
+
+def model_stats(V2, r2, V3, r3, sunday=None):
     """Score the app's current NY and overnight weights (engine.PROFILES) on each half of the hourly data
     and overall, split into strong (|score| >= engine.STRONG) and weak calls. Writes model_stats.json,
     which the app shows next to every call. Untestable votes (news, live session move) are left out."""
@@ -234,7 +300,8 @@ def model_stats(V2, r2, V3, r3):
                      "chosen because it beat 'always bullish' in both halves. News is not included (no history).",
            "strong_threshold": engine.STRONG, "models": {}}
     print("\nD. THE APP'S CURRENT MODELS (engine.PROFILES)")
-    for kind, V, r in (("ny", V2, r2), ("overnight", V3, r3)):
+    runs = [("ny", V2, r2), ("overnight", V3, r3)] + ([("sunday", sunday["V"], sunday["r"])] if sunday else [])
+    for kind, V, r in runs:
         w = {k: v for k, v in engine.PROFILES[kind].items() if v and k in V.columns}
         s = score(V, w)
         h = len(r) // 2
@@ -245,6 +312,10 @@ def model_stats(V2, r2, V3, r3):
                "halves": [bucket(s.iloc[:h], r.iloc[:h], 0, 9), bucket(s.iloc[h:], r.iloc[h:], 0, 9)],
                "halves_always_bullish": [round(float(((r.iloc[:h] > 0) & mv.iloc[:h]).sum() / mv.iloc[:h].sum()), 4),
                                          round(float(((r.iloc[h:] > 0) & mv.iloc[h:]).sum() / mv.iloc[h:].sum()), 4)]}
+        if kind == "sunday":
+            res.update(gap_size=sunday["gap_size"], proxy_long=sunday["proxy_long"],
+                       note="Small sample (about 100 weekends). No factor predicted the gap's direction in "
+                            "testing, so treat Sunday calls as close to a coin flip.")
         out["models"][kind] = res
         print(f"  {kind:<10} all {pct(res['all']['hit'])} (n={res['all']['n']})  strong {pct(res['strong']['hit'])} "
               f"(n={res['strong']['n']})  weak {pct(res['weak']['hit'])} (n={res['weak']['n']})  "
@@ -337,7 +408,7 @@ def main():
     print(f"  always bullish overnight: hit {pct(((r3 > 0) & m).sum() / m.sum())}, avg {r3.mean() * 100:+.3f}% per session")
     fs2 = {"ny": fs2, "overnight": fs3}
 
-    model_stats(V2, r2, V3, r3)
+    model_stats(V2, r2, V3, r3, sunday_section(daily))
 
     OUT.parent.mkdir(exist_ok=True)
     OUT.write_text(json.dumps({"results": res, "fitted_weights": fit_w, "current_weights": CURRENT,
