@@ -39,15 +39,25 @@ public final class Checker {
     }
 
     /** Returns true when at least one new call was found (and notified). */
-    static synchronized boolean check(Context ctx) {
+    static boolean check(Context ctx) {
+        try {
+            return checkNow(ctx);
+        } finally {
+            Widget.render(ctx);          // the featured call can change with the clock, not only with new data
+        }
+    }
+
+    private static synchronized boolean checkNow(Context ctx) {
         SharedPreferences p = prefs(ctx);
         String pw = p.getString("pw", null);
         if (pw == null) return false;
         try {
-            String blob = fetchState(p.getString("fp", null));
+            // After an update that added the widget, read the current state once even if it isn't new.
+            String have = p.contains("widget") ? p.getString("fp", null) : null;
+            String blob = fetchState(have);
             if (blob == null) return false;                          // Cloudflare says: nothing new
             String fp = Vault.fingerprint(blob);
-            if (fp.equals(p.getString("fp", null))) return false;   // nothing published since last time
+            if (fp.equals(have)) return false;                       // nothing published since last time
 
             JSONObject state;
             try {
@@ -63,7 +73,8 @@ public final class Checker {
             boolean found = false;
             List<Calls.Call> fresh = Calls.newSince(state, seen);
             SharedPreferences.Editor ed = p.edit().putString("fp", fp).putInt("seen", Math.max(seen, max))
-                    .putString("state_now", state.optString("now", ""));
+                    .putString("state_now", state.optString("now", ""))
+                    .putString("widget", WidgetData.extract(state).toString());
             if (state.has("alerts")) {
                 // The server sends every alert (new calls, results, failures, drift); show the new ones.
                 Alerts.Result r = Alerts.newSince(state, p.getInt("seen_alert", -1));
