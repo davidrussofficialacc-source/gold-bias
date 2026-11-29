@@ -192,6 +192,11 @@
   details.bsec .bn { font-size: 11.5px; color: var(--dim); font-variant-numeric: tabular-nums; }
   details.bsec .watch { margin-bottom: 12px; }
   .brief #copybrief { margin-top: 12px; }
+  .paform { display: grid; grid-template-columns: 1fr 1fr auto; gap: 8px; margin-bottom: 8px; }
+  .paform input { min-width: 0; background: var(--panel2); color: var(--text); border: 1px solid var(--line2); border-radius: 10px;
+    padding: 9px 10px; font: inherit; font-size: 14px; }
+  .paform .more { width: auto; margin: 0; padding: 8px 12px; }
+  @media (max-width: 380px) { .paform { grid-template-columns: 1fr 1fr; } .paform .more { grid-column: 1 / -1; } }
   .bnote { margin-top: 12px; }
   .btags { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
   .btags button { background: var(--panel2); border: 1px solid var(--line2); color: var(--muted); border-radius: 99px;
@@ -395,6 +400,10 @@
         <div id="chart"></div>
         <div class="tiles num" id="kv"></div>
       </div>
+      <div class="card">
+        <h2>Your price alerts <span class="r">private · encrypted</span></h2>
+        <div class="acc num" id="palerts"></div>
+      </div>
     </section>
 
     <section class="view" data-view="news">
@@ -444,6 +453,7 @@
           <button class="btn" id="refnews" style="grid-column:1/-1">Refresh news (AI)</button>
         </div>
         <button class="btn" id="pine" style="width:100%;margin-top:10px">Copy TradingView levels script</button>
+        <button class="btn" id="export" style="width:100%;margin-top:10px">Export calls + notes (spreadsheet)</button>
         <span class="pill" id="aistat">—</span>
         <details class="logbox"><summary>Run log</summary><div class="log" id="log"></div></details>
       </div>
@@ -812,9 +822,15 @@ async function loadNotes(force) {
 }
 const TAGS = {followed: "Followed", skipped: "Skipped", against: "Went against"};
 async function saveNote(key, text, tag) {
-  const notes = {...(await loadNotes(true))};                    // re-read first, so another device's notes survive
-  if (text.trim() || tag) notes[key] = {text: text.trim(), tag: tag || null, at: new Date().toISOString()};
-  else delete notes[key];
+  await updateNotes(notes => {
+    if (text.trim() || tag) notes[key] = {text: text.trim(), tag: tag || null, at: new Date().toISOString()};
+    else delete notes[key];
+  });
+}
+// Re-read the latest copy, apply one change, encrypt, sign and upload (so another device's edits survive).
+async function updateNotes(change) {
+  const notes = JSON.parse(JSON.stringify(await loadNotes(true)));
+  change(notes);
   if (!STATIC) {
     const r = await fetch("/api/notes", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(notes)});
     if (!r.ok) throw new Error(r.status);
@@ -842,6 +858,63 @@ function noteHTML(c) {
     <textarea id="note" data-key="${esc(noteKey(c))}" rows="3" placeholder="What did you do with this call, and why?">${esc(n ? n.text : "")}</textarea>
     <div class="bnrow"><span id="notestat" class="bcut">${n ? "Saved " + fullET(n.at) + " ET" : ""}</span>
       <button class="more" id="savenote" type="button">Save note</button></div></div>`;
+}
+
+// ---- Your price alerts (Levels tab): kept in the encrypted notes under "__alerts__"; each cloud run checks them
+// against every 15-minute high and low since you set them, and sends a notification once when gold gets there.
+function renderPriceAlerts() {
+  const box = $("palerts");
+  if (!box) return;
+  if (!NOTES) { loadNotes().then(renderPriceAlerts); box.innerHTML = `<p class="empty">Loading…</p>`; return; }
+  const list = NOTES.__alerts__ || [], hit = (S && S.price_alerts_hit) || {};
+  const px = S && S.markets && S.markets.gold ? S.markets.gold.last : null;
+  box.innerHTML = `<div class="paform"><input id="paprice" type="number" inputmode="decimal" step="0.1" placeholder="Price, e.g. ${px ? fmt(Math.round(px / 10) * 10 + 20, 0).replace(",", "") : "3700"}">
+      <input id="panote" type="text" maxlength="120" placeholder="Note (optional)"><button class="more" id="paadd" type="button">Add alert</button></div>
+    ${list.length ? list.slice().reverse().map(a => `<div class="hrow"><div>
+        <div class="a">${a.dir === "above" ? "↗ above" : "↘ below"} ${fmt(a.price, 1)}</div>
+        <div class="b">${hit[a.id] ? `<b style="color:var(--gold)">Reached ${tET(hit[a.id])} ET</b>` : "Waiting"} · set ${tET(a.created)}${a.note ? " · " + esc(a.note) : ""}</div></div>
+        <button class="more padel" type="button" data-id="${esc(a.id)}" style="width:auto;margin:0;padding:6px 12px">Remove</button></div>`).join("")
+      : `<p class="empty">No alerts yet. Checked every cloud run (about every 15 minutes) against the highs and lows since you set it.</p>`}`;
+  $("paadd").onclick = async () => {
+    const price = parseFloat($("paprice").value);
+    if (!(price > 0)) return toast("Enter a price");
+    const dir = px && price < px ? "below" : "above";
+    const btn = $("paadd"); btn.disabled = true;
+    try {
+      await updateNotes(n => { (n.__alerts__ = n.__alerts__ || []).push({id: Math.random().toString(36).slice(2, 10), price, dir,
+        created: new Date().toISOString(), note: $("panote").value.trim()}); });
+      toast(`Alert set: gold ${dir} ${fmt(price, 1)}`); renderPriceAlerts();
+    } catch (e) { btn.disabled = false; toast("Couldn't save the alert: " + e.message); }
+  };
+  box.querySelectorAll(".padel").forEach(b => b.onclick = async () => {
+    try { await updateNotes(n => { n.__alerts__ = (n.__alerts__ || []).filter(a => a.id !== b.dataset.id); }); renderPriceAlerts(); }
+    catch (e) { toast("Couldn't remove it: " + e.message); }
+  });
+}
+
+// ---- Export: every official call with its result, plus your journal notes, as a spreadsheet (CSV).
+async function exportCSV() {
+  let rows;
+  try {
+    if (!STATIC) rows = await (await fetch("/api/export")).json();
+    else {
+      const r = await fetch("export.enc?t=" + Date.now(), {cache: "no-store"});
+      if (!r.ok) throw new Error(r.status === 404 ? "not published yet" : r.status);
+      rows = await decryptBlob(await r.text(), localStorage.getItem("gb_pw"));
+    }
+  } catch (e) { return toast("Export unavailable: " + e.message); }
+  const notes = await loadNotes();
+  rows = rows.map(r => { const n = notes[`${r.kind}:${r.day}`] || {}; return {...r, my_tag: n.tag ? TAGS[n.tag] : "", my_note: n.text || ""}; });
+  if (!rows.length) return toast("No graded calls to export yet");
+  const cols = Object.keys(rows[0]);
+  const cell = v => { const s = v == null ? "" : String(v); return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
+  const csv = [cols.join(","), ...rows.map(r => cols.map(c => cell(r[c])).join(","))].join("\n");
+  const name = `gold-bias-${new Date().toISOString().slice(0, 10)}.csv`;
+  if (window.GoldBiasApp && GoldBiasApp.shareText) { GoldBiasApp.shareText(name, csv); return; }   // phone: share sheet
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([csv], {type: "text/csv"})); a.download = name;
+  document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+  toast(`Exported ${rows.length} calls`);
 }
 
 // Session replay: the graded session's 15-minute path against its expected range and the options walls.
@@ -918,7 +991,7 @@ function renderJournal() {
   }
   const calls = {};
   for (const c of [...BRIEFS, ...Object.values(S.calls).filter(Boolean)]) calls[noteKey(c)] = c;
-  const rows = Object.entries(NOTES).map(([k, n]) => ({k, n, c: calls[k]}))
+  const rows = Object.entries(NOTES).filter(([k]) => !k.startsWith("__")).map(([k, n]) => ({k, n, c: calls[k]}))
     .sort((a, b) => (b.c ? new Date(b.c.start) : 0) - (a.c ? new Date(a.c.start) : 0) || (b.n.at > a.n.at ? 1 : -1));
   if (!rows.length) { box.innerHTML = `<p class="empty">No notes yet. Add one on any brief (Today tab), and tag whether you followed or skipped the call.</p>`; return; }
   // Were the calls you followed right more often than the ones you skipped? (directional calls only)
@@ -1056,6 +1129,7 @@ function renderLevels() {
       <text x="${W - PR}" y="${H - 4}" fill="var(--dim)" font-size="10" font-family="Inter" text-anchor="end">${tET(ser[ser.length - 1].t)}</text>`;
   }
   $("chart").innerHTML = `<svg class="chart num" viewBox="0 0 ${W} ${H}">${svg}</svg>`;
+  renderPriceAlerts();
   if (!ok) { $("kv").innerHTML = `<div class="tile wide"><span>Options levels</span><small>Unavailable: ${esc(L?.error)}</small></div>` + posHTML(); return; }
   $("kv").innerHTML = `
     <div class="tile"><span>Expected move</span><b>±${fmt(L.expected_move)}</b><small>to ${esc(L.expected_move_expiry || "")}</small></div>
@@ -1187,7 +1261,7 @@ function renderResearch() {
 function renderAlerts() {
   const A = S.alerts || [];
   const icon = {call: "🔔", result: "🏁", problem: "⚠️", drift: "📉", break: "⚡", holiday: "📅",
-                release: "⏰", touch: "📍", levels: "📐", checkpoint: "🎯", report: "📊"};
+                release: "⏰", touch: "📍", levels: "📐", checkpoint: "🎯", report: "📊", price: "🔔"};
   $("alerts").innerHTML = A.slice(0, 12).map(a => `<div class="hrow"><div><div class="a">${icon[a.kind] || "•"} ${esc(a.title)}</div>
       <div class="b" style="white-space:pre-line">${esc(a.body)}</div></div><div class="b" style="white-space:nowrap">${tET(a.at)}</div></div>`).join("")
     || `<p class="empty">No alerts yet. New calls, results and any problems show up here and on your phone.</p>`;
@@ -1420,6 +1494,7 @@ $("refnews").onclick = async e => {
   toast(r.source === "ai" ? "News re-scored by " + r.provider : "AI unavailable: " + (r.error || "no API key"));
   b.disabled = false; load();
 };
+$("export").onclick = () => exportCSV();
 $("pine").onclick = async () => {
   let text;
   if (STATIC) { text = S && S.pine; }

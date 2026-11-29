@@ -39,11 +39,17 @@ These are fixed in advance so results are looked at on schedule, not after a luc
 
 | Item | What it gives | Effort |
 |---|---|---|
-| Export your data | Download all calls, results and journal notes as a spreadsheet (CSV) for your own analysis | Small |
-| App lock | Fingerprint / face to open the app on the phone | Small (APK) |
-| Your own price alerts | "Tell me when gold reaches 3,700": personal levels, not signals | Small |
+| App lock | Fingerprint / face to open the app on the phone (skipped for now, 2026-11-30) | Small (APK) |
 
-Done 2026-11-30: corrupt-bar checks, monthly report, journal review (with followed / skipped tags), widget range and countdown, Keystore for the saved password.
+Done 2026-11-30:
+- corrupt-bar checks;
+- monthly report;
+- journal review (with followed / skipped tags);
+- widget range and countdown;
+- Keystore for the saved password;
+- notes backup and auto-restore;
+- export to a spreadsheet;
+- your own price alerts.
 
 ## Later / only if a checkpoint says so
 

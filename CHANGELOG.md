@@ -1,5 +1,15 @@
 # Changelog
 
+## 2026-11-30 — Notes backup, export, your own price alerts; public logs
+
+- **Notes backup (`usernotes.py`):** each cloud run copies the encrypted notes blob unchanged to `notes.enc` (published next to the other encrypted files). If the worker's copy is missing, the last backup is put back automatically. The status is shown in System status.
+- **Your price alerts:** a Levels-tab card to set "gold above / below X" with a note. They are stored in the encrypted notes (`__alerts__`).
+  - Each cloud run checks them against every 15-minute high and low since the alert was set, so a spike between runs isn't missed.
+  - Each alert fires once, as a "price" notification on the Market alerts channel.
+- **Export:** Record tab → "Export calls + notes" gives a CSV of every official call: result, move, prices, range, model and grading versions, and your journal tag and note. In the browser it downloads; on the phone it opens Android's share sheet (needs the new APK). Data comes from `export.enc` / `/api/export`.
+- **Privacy:** cloud runs no longer print calls to the GitHub Actions log, which is public in a public repo. The 110 old logs that did were deleted (with your OK). Decision recorded: the repository stays public (ROADMAP "Won't do").
+- **Tests:** `tests/test_usernotes.py` (9), plus 2 log-privacy tests. 105 Python tests in total.
+
 ## 2026-11-30 — Bad-price checks, monthly report, journal review, widget, Keystore
 
 - **Bad-price checks (`data.clean_bars`, AUDIT D3):** every download is sorted into time order.

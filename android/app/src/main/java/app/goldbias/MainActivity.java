@@ -90,6 +90,20 @@ public class MainActivity extends Activity {
     }
 
     private class Bridge {
+        /** Export: hand the spreadsheet text to Android's share sheet (save to Drive, email, etc.). */
+        @JavascriptInterface
+        public void shareText(String name, String text) {
+            if (text == null || text.length() > 5_000_000) return;
+            Intent send = new Intent(Intent.ACTION_SEND).setType("text/csv")
+                    .putExtra(Intent.EXTRA_SUBJECT, name == null ? "gold-bias.csv" : name)
+                    .putExtra(Intent.EXTRA_TITLE, name == null ? "gold-bias.csv" : name)
+                    .putExtra(Intent.EXTRA_TEXT, text);
+            runOnUiThread(() -> {
+                try { startActivity(Intent.createChooser(send, "Export Gold Bias data")); }
+                catch (ActivityNotFoundException ignored) {}
+            });
+        }
+
         @JavascriptInterface
         public void setPw(String pw) {
             Checker.savePassword(getApplicationContext(), pw);

@@ -84,6 +84,15 @@ def main():
                        task=a.task, phase=a.phase)
     store.init()
 
+    # Your notes and price alerts (encrypted on the worker): back them up, restore if lost, read the alerts.
+    import usernotes
+    notes_backup = None
+    if a.state_url:
+        prev_notes = (prev / "notes.enc").read_text() if (prev / "notes.enc").exists() else None
+        notes_backup, what = usernotes.sync(usernotes.notes_url(a.state_url), prev_notes, pw)
+        server.USER_NOTES = usernotes.decrypt(notes_backup, pw)
+        server.PIPE["notes"] = {"status": what, "at": started.isoformat()}
+
     # 2. work
     server.AI_INLINE = a.phase == "all"
     if a.phase in ("all", "fast"):
@@ -153,6 +162,10 @@ def main():
     (out / "data.enc").write_text(vault.encrypt(buf.getvalue(), pw))
     # Past briefs, for the app's date picker (loaded only when you look back, so polling stays small).
     (out / "briefs.enc").write_text(vault.encrypt(json.dumps(store.briefs(), default=str).encode(), pw))
+    # Every official call with its result, for the app's Export (a spreadsheet).
+    (out / "export.enc").write_text(vault.encrypt(json.dumps(store.export_rows(), default=str).encode(), pw))
+    if notes_backup:                                   # already encrypted by the app; copied as is
+        (out / "notes.enc").write_text(notes_backup)
     # Run logs of a public repo are public: say that it worked, never what the calls are.
     print(f"published ({sum(1 for v in st['calls'].values() if v)} calls in the encrypted data)")
 

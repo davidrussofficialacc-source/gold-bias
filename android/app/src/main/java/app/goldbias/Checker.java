@@ -212,7 +212,7 @@ public final class Checker {
             {CHANNEL, "Calls and briefs", "Each new call with its brief", "high"},
             {"results", "Results and recaps", "Graded results, the weekly recap and the monthly report", "default"},
             {"warnings", "Problems", "Failed or missing calls, accuracy slipping", "high"},
-            {"market", "Market alerts", "Range breaks, data releases, wall touches, level changes, holidays", "high"},
+            {"market", "Market alerts", "Your price alerts, range breaks, data releases, wall touches, level changes, holidays", "high"},
             {"checkpoints", "Checkpoints", "When a scheduled review point is reached", "default"},
     };
 
@@ -222,7 +222,7 @@ public final class Checker {
             case "result": case "report": return "results";
             case "problem": case "drift": return "warnings";
             case "checkpoint": return "checkpoints";
-            case "break": case "touch": case "release": case "levels": case "holiday": return "market";
+            case "break": case "touch": case "release": case "levels": case "holiday": case "price": return "market";
             default: return CHANNEL;
         }
     }

@@ -517,6 +517,42 @@ def checkpoint_alerts():
                         f"Live coverage {round(rl['rate'] * 100)}% over {rl['n']} sessions (target 70%).")
 
 
+USER_NOTES: dict | None = None      # set by cloud_run from your encrypted notes; the local server reads notes.json
+
+
+def user_notes() -> dict:
+    import json
+    if USER_NOTES is not None:
+        return USER_NOTES
+    return json.loads(NOTES_FILE.read_text()) if NOTES_FILE.exists() else {}
+
+
+def price_alerts(now: dt.datetime, bars=None):
+    """Your own price alerts ('tell me when gold reaches 3,700'). Uses the highs and lows of every 15-minute bar
+    since the alert was set, so a spike between two runs isn't missed. Each alert fires once."""
+    import usernotes
+    alerts = usernotes.price_alerts(user_notes())
+    if not alerts:
+        return
+    bars = bars if bars is not None else data.history("GC=F", "5d", "15m", ttl=120)
+    if bars is None or not len(bars):
+        return
+    last = float(bars["Close"].iloc[-1])
+    for a in alerts:
+        since = bars[bars.index >= dt.datetime.fromisoformat(a["created"].replace("Z", "+00:00"))]
+        if not len(since):
+            continue
+        hit = float(since["High"].max()) >= a["price"] if a["dir"] == "above" else float(since["Low"].min()) <= a["price"]
+        if hit:
+            store.add_alert(f"price:{a['id']}", "price", f"Gold reached {a['price']:,.1f} (your alert)",
+                            f"Now {last:,.1f}." + (f" Your note: {a['note']}" if a["note"] else ""))
+
+
+def price_alert_status() -> dict:
+    """{alert id: time it fired} for the app's list of your alerts."""
+    return {a["key"][6:]: a["at"] for a in store.alerts(200) if a["key"].startswith("price:")}
+
+
 def monthly_report(now: dt.datetime):
     """On the 1st (from 09:30 ET): the past month, the live record so far, research progress and the next
     checkpoints, in one notification."""
@@ -597,7 +633,7 @@ def tick():
         log(f"graded {n} call(s)")
     health_alerts()
     weekly_recap(now)
-    for name, fn in (("monthly report", lambda: monthly_report(now)),
+    for name, fn in (("monthly report", lambda: monthly_report(now)), ("price alerts", lambda: price_alerts(now)),
                      ("range check", lambda: range_alerts(now)), ("levels check", lambda: levels_alert(now)),
                      ("release check", lambda: release_alerts(now)), ("wall check", lambda: touch_alerts(now)),
                      ("checkpoints", checkpoint_alerts)):
@@ -659,6 +695,11 @@ def news_view() -> dict:
 @app.get("/api/briefs")
 def briefs_api():
     return store.briefs()
+
+
+@app.get("/api/export")
+def export_api():
+    return store.export_rows()
 
 
 NOTES_FILE = ROOT / "data" / "notes.json"      # local server only; the phone and web page keep notes on the worker
@@ -724,6 +765,7 @@ def state():
         "upcoming": upcoming_calls(now),
         "holidays": trading_calendar.upcoming(now.date()),
         "quiet_slots": quiet_slots(now),
+        "price_alerts_hit": price_alert_status(),
         "alerts": store.alerts(),
         "ai": ai.status(),
         "log": log_lines[-12:],

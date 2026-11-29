@@ -77,6 +77,7 @@ public class VaultTest {
         assertEquals("market", Checker.channelFor("release"));
         assertEquals("market", Checker.channelFor("levels"));
         assertEquals("market", Checker.channelFor("break"));
+        assertEquals("market", Checker.channelFor("price"));
         assertEquals("checkpoints", Checker.channelFor("checkpoint"));
         assertEquals("calls", Checker.channelFor("something-new"));     // unknown kinds still notify
         assertEquals("calls", Checker.channelFor(null));

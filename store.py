@@ -251,6 +251,31 @@ def briefs(limit: int = 120) -> list[dict]:
     return out
 
 
+def export_rows() -> list[dict]:
+    """Every official call, oldest first, flattened for a spreadsheet (the app adds your journal notes)."""
+    import sessions
+    with _conn() as c:
+        rows = [_row(r) for r in c.execute('SELECT * FROM calls ORDER BY start')]
+    out = []
+    for r in rows:
+        p = r["payload"]
+        if r["result"] == "unofficial" or not _is_official(r, sessions.due_time(r["kind"], dt.date.fromisoformat(r["day"]))):
+            continue
+        comb, m, rng, g = p.get("combined") or {}, p.get("meta") or {}, p.get("range") or {}, p.get("grade") or {}
+        t = comb.get("tested") or {}
+        out.append({"kind": r["kind"], "day": r["day"], "start": r["start"], "end": r["end"], "made": r["created"],
+                    "lean": r["lean"], "score": r["score"], "grade": comb.get("grade"),
+                    "backtest_hit": t.get("hit"), "backtest_subset": t.get("subset"),
+                    "result": r["result"], "move_pct": round(r["move"] * 100, 3) if r["move"] is not None else None,
+                    "ref_price": r["ref_price"], "end_price": r["end_price"],
+                    "range_half": rng.get("half"), "range_low": rng.get("lo"), "range_high": rng.get("hi"),
+                    "range_inside": rng.get("inside"), "thin_session": g.get("thin"),
+                    "delayed": m.get("delayed"), "model": (m.get("model") or {}).get("version"),
+                    "grading": m.get("grading"), "inputs": (p.get("inputs") or {}).get("status"),
+                    "session_note": p.get("session_note")})
+    return out
+
+
 def sunday_evening_count() -> int:
     """Graded directional overnight/Asia calls whose session started on a Sunday evening (ROADMAP checkpoint)."""
     with _conn() as c:
