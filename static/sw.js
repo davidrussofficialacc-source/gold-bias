@@ -1,6 +1,6 @@
 // Minimal service worker: lets the phone install the app and show the last page when offline.
 // Data (/api/...) always goes to the network so calls are never stale.
-const CACHE = "gold-bias-v2";
+const CACHE = "gold-bias-v3";
 const SHELL = ["./", "manifest.webmanifest", "static/icon-192.png", "static/icon-512.png"];
 
 self.addEventListener("install", e => {
