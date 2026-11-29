@@ -60,17 +60,30 @@ public final class Schedule {
         return now.plusHours(6);
     }
 
+    /** Which call a slot should bring (for the missing-call watchdog); "" when none is due. */
+    static String expected(ZonedDateTime slot) {
+        DayOfWeek d = slot.getDayOfWeek();
+        int h = slot.getHour();
+        boolean weekday = d != DayOfWeek.SATURDAY && d != DayOfWeek.SUNDAY;
+        if (h == 7 && weekday) return "New York";
+        if (h == 10 && d == DayOfWeek.SUNDAY) return "Sunday gap preview";
+        if (h == 17 && d == DayOfWeek.SUNDAY) return "overnight / Asia / Sunday gap";
+        if (h == 17 && d != DayOfWeek.FRIDAY && d != DayOfWeek.SATURDAY) return "overnight / Asia";
+        return "";
+    }
+
     static void nextAlarm(Context ctx) {
-        set(ctx, nextSlot(ZonedDateTime.now(NY)).toInstant().toEpochMilli(), 0);
+        ZonedDateTime slot = nextSlot(ZonedDateTime.now(NY));
+        set(ctx, slot.toInstant().toEpochMilli(), 0, expected(slot));
     }
 
-    static void retry(Context ctx, int attempt) {
-        set(ctx, System.currentTimeMillis() + RETRY_MS, attempt);
+    static void retry(Context ctx, int attempt, String expect) {
+        set(ctx, System.currentTimeMillis() + RETRY_MS, attempt, expect);
     }
 
-    private static void set(Context ctx, long at, int attempt) {
+    private static void set(Context ctx, long at, int attempt, String expect) {
         AlarmManager am = ctx.getSystemService(AlarmManager.class);
-        Intent i = new Intent(ctx, AlarmReceiver.class).putExtra("attempt", attempt);
+        Intent i = new Intent(ctx, AlarmReceiver.class).putExtra("attempt", attempt).putExtra("expect", expect);
         PendingIntent pi = PendingIntent.getBroadcast(ctx, 0, i,
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
         boolean exact = Build.VERSION.SDK_INT < 31 || am.canScheduleExactAlarms();

@@ -358,6 +358,22 @@ def model_stats(V2, r2, V3, r3, sunday=None, asia=None):
               f"(n={res['strong']['n']})  weak {pct(res['weak']['hit'])} (n={res['weak']['n']})  "
               f"halves {pct(res['halves'][0]['hit'])} / {pct(res['halves'][1]['hit'])}  "
               f"always-bullish {pct(res['always_bullish'])} ({pct(res['halves_always_bullish'][0])} / {pct(res['halves_always_bullish'][1])})")
+    # Re-test rule (run monthly by .github/workflows/retest.yml): warn if a model no longer beats "always
+    # bullish" overall, or falls more than 3 points behind it in either half. The app turns these into alerts.
+    out["retested_at"] = pd.Timestamp.now(tz=ET).isoformat(timespec="minutes")
+    out["warnings"] = []
+    for kind, m in out["models"].items():
+        if m["all"]["hit"] is None:
+            continue
+        if m["all"]["hit"] <= m["always_bullish"]:
+            out["warnings"].append({"kind": kind, "text": f"Overall {m['all']['hit'] * 100:.0f}% no longer beats "
+                                                          f"'always bullish' ({m['always_bullish'] * 100:.0f}%)."})
+        for i, (h, ab) in enumerate(zip(m["halves"], m["halves_always_bullish"])):
+            if h["hit"] is not None and h["hit"] < ab - 0.03:
+                out["warnings"].append({"kind": kind, "text": f"In the {'earlier' if i == 0 else 'recent'} half it got "
+                                                              f"{h['hit'] * 100:.0f}% vs {ab * 100:.0f}% for 'always bullish'."})
+    for w in out["warnings"]:
+        print(f"  WARNING {w['kind']}: {w['text']}")
     STATS_OUT.write_text(json.dumps(out, indent=1))
     print(f"  saved {STATS_OUT.name}")
 

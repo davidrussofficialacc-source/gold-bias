@@ -60,14 +60,25 @@ public final class Checker {
             int seen = p.getInt("seen", -1);
             int max = Calls.maxId(state);
             boolean found = false;
-            if (seen < 0) {
-                // First check after install: remember where we are, don't notify old calls.
-            } else {
-                List<Calls.Call> fresh = Calls.newSince(state, seen);
+            List<Calls.Call> fresh = Calls.newSince(state, seen);
+            SharedPreferences.Editor ed = p.edit().putString("fp", fp).putInt("seen", Math.max(seen, max))
+                    .putString("state_now", state.optString("now", ""));
+            if (state.has("alerts")) {
+                // The server sends every alert (new calls, results, failures, drift); show the new ones.
+                Alerts.Result r = Alerts.newSince(state, p.getInt("seen_alert", -1));
+                if (p.getInt("seen_alert", -1) >= 0) for (Alerts.Alert a : r.fresh) notifyAlert(ctx, a);
+                found = r.newCall || (seen >= 0 && !fresh.isEmpty());
+                // seq starts at 1, so a baseline of 0 means "show everything from now on" even if the
+                // list happened to be empty on the first check.
+                ed.putInt("seen_alert", Math.max(Math.max(p.getInt("seen_alert", -1), r.maxSeq), 0));
+            } else if (seen >= 0) {
+                // Older server: notify new calls directly.
                 for (Calls.Call c : fresh) notify(ctx, c);
                 found = !fresh.isEmpty();
             }
-            p.edit().putString("fp", fp).putInt("seen", Math.max(seen, max)).apply();
+            // (First check after install only records where we are, so old calls don't notify.)
+            if (found) ed.putLong("last_call_ms", System.currentTimeMillis());
+            ed.apply();
             return found;
         } catch (Exception e) {
             Log.w(TAG, "check failed: " + e);
@@ -97,8 +108,43 @@ public final class Checker {
         NotificationManager nm = ctx.getSystemService(NotificationManager.class);
         if (nm.getNotificationChannel(CHANNEL) != null) return;
         NotificationChannel ch = new NotificationChannel(CHANNEL, "Gold calls", NotificationManager.IMPORTANCE_HIGH);
-        ch.setDescription("A new New York, overnight or Sunday gap call");
+        ch.setDescription("New calls, graded results, and warnings if a call is missing or accuracy slips");
         nm.createNotificationChannel(ch);
+    }
+
+    static void notifyAlert(Context ctx, Alerts.Alert a) {
+        post(ctx, 100000 + a.seq, a.title, a.body);
+    }
+
+    /** The phone's own watchdog: an expected call never showed up (site down, data source down, or offline). */
+    static void notifyMissing(Context ctx, String expect) {
+        // A call arrived in the last 3 hours (e.g. you ran it yourself just before its slot): not missing.
+        if (System.currentTimeMillis() - prefs(ctx).getLong("last_call_ms", 0) < 3 * 3600 * 1000L) return;
+        String last = prefs(ctx).getString("state_now", "");
+        String since = last.length() >= 16 ? " The app's data was last updated " + last.substring(5, 10) + " "
+                + last.substring(11, 16) + " ET." : "";
+        post(ctx, 90000 + (int) (System.currentTimeMillis() / 60000 % 9999), "No " + expect + " call yet",
+                "It should have arrived by now. GitHub, the data source or your connection may be down." + since);
+    }
+
+    static void post(Context ctx, int id, String title, String body) {
+        ensureChannel(ctx);
+        Intent open = new Intent(ctx, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+        PendingIntent pi = PendingIntent.getActivity(ctx, id, open, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+        Notification n = new Notification.Builder(ctx, CHANNEL)
+                .setSmallIcon(R.drawable.ic_stat)
+                .setColor(0xFFE3B341)
+                .setContentTitle(title)
+                .setContentText(body)
+                .setStyle(new Notification.BigTextStyle().bigText(body))
+                .setContentIntent(pi)
+                .setAutoCancel(true)
+                .build();
+        try {
+            ctx.getSystemService(NotificationManager.class).notify(id, n);
+        } catch (SecurityException e) {
+            Log.w(TAG, "notifications not allowed");
+        }
     }
 
     static void notify(Context ctx, Calls.Call call) {

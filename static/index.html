@@ -124,6 +124,10 @@
   .tested.ok b { color: var(--gold); }
   .tested.meh b, .tested.untested { color: var(--muted); }
   .acc { display: grid; gap: 10px; }
+  .lvs { font-size: 10.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .5px; padding: 2px 7px; border-radius: 6px;
+    margin-left: 6px; background: rgba(255,255,255,.06); color: var(--muted); vertical-align: 1px; }
+  .lvs.good { background: rgba(52,196,139,.14); color: var(--bull); }
+  .lvs.bad { background: rgba(240,96,90,.16); color: var(--bear); }
   .accrow { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 10px; padding: 12px; border-radius: 14px;
     background: rgba(255,255,255,.03); border: 1px solid var(--line); }
   .accrow .t { font-weight: 600; font-size: 14px; }
@@ -347,6 +351,10 @@
         <div id="hist" class="num"></div>
       </div>
       <div class="card">
+        <h2>Live vs tested <span class="r">is it holding up?</span></h2>
+        <div class="acc num" id="lvt"></div>
+      </div>
+      <div class="card">
         <h2>Tested accuracy <span class="r" id="accsrc"></span></h2>
         <div class="acc num" id="acc"></div>
       </div>
@@ -362,6 +370,14 @@
         <button class="btn" id="pine" style="width:100%;margin-top:10px">Copy TradingView levels script</button>
         <span class="pill" id="aistat">—</span>
         <details class="logbox"><summary>Run log</summary><div class="log" id="log"></div></details>
+      </div>
+      <div class="card">
+        <h2>Research in progress <span class="r">untested inputs</span></h2>
+        <div class="acc" id="research"></div>
+      </div>
+      <div class="card">
+        <h2>Recent alerts</h2>
+        <div id="alerts"></div>
       </div>
       <p class="disc">Personal research tool. Bias calls are a lean for the session, not trade signals or financial advice.
         Options levels come from delayed GLD options converted to GC prices, not real-time COMEX data.</p>
@@ -720,7 +736,44 @@ function renderHistory() {
         <div class="b">${dayD(h.day)}${h.ref_price ? ` · ${fmt(h.ref_price)} → ${fmt(h.end_price)}` : ""}</div></div>${resultTag(h)}</div>`).join("")
     || `<p class="empty">No calls logged yet.</p>`;
   $("log").textContent = S.log.join("\n");
-  renderAccuracy();
+  renderAccuracy(); renderLiveVsTested(); renderResearch(); renderAlerts();
+}
+const STATUS = {too_early: ["Too early", ""], on_track: ["On track", "good"], below_tested: ["Below test", "bad"], above_tested: ["Above test", "good"]};
+function renderLiveVsTested() {
+  const L = S.live_vs_tested;
+  if (!L) { $("lvt").innerHTML = `<p class="empty">Live tracking starts with the next published update.</p>`; return; }
+  const p = x => x == null ? "—" : Math.round(x * 100) + "%";
+  $("lvt").innerHTML = ["overnight", "asia", "ny", "sunday"].filter(k => L[k]).map(k => {
+    const s = L[k], [st, cls] = STATUS[s.status] || ["", ""];
+    const prog = s.n < s.needed ? `<div class="accbar"><i style="width:${s.n / s.needed * 100}%;opacity:.5"></i></div>
+      <div class="sub2">${s.n} of ${s.needed} graded calls before it's judged</div>` : "";
+    return `<div class="accrow"><div class="t">${SHORT[k]} <span class="lvs ${cls}">${st}</span></div>
+      <div class="big">${p(s.hit)}</div>${prog}
+      <div class="sub2">Live ${p(s.hit)}${s.n ? ` ±${p(s.ci95)}` : ""} over ${s.n} calls · tested ${p(s.tested)}${s.last20.n ? ` · last ${s.last20.n}: ${p(s.last20.hit)}` : ""}</div>
+      ${s.strong.n || s.weak.n ? `<div class="sub2">Strong ${p(s.strong.hit)} (${s.strong.n}) · weak ${p(s.weak.hit)} (${s.weak.n})</div>` : ""}</div>`;
+  }).join("") + `<div class="sub2 muted" style="font-size:12px">"Below test" means live accuracy is clearly worse than the backtest
+    (even allowing for luck). You'll get an alert if that happens, and the models are re-tested automatically every month.</div>`;
+}
+function renderResearch() {
+  const R = S.research;
+  if (!R) { $("research").innerHTML = `<p class="empty">Recording starts with the next call.</p>`; return; }
+  const p = x => x == null ? "—" : Math.round(x * 100) + "%";
+  const row = (title, what, r, res) => `<div class="accrow"><div class="t">${title}</div><div class="big" style="font-size:16px">${Math.min(r.collected, r.needed)}/${r.needed}</div>
+    <div class="accbar"><i style="width:${Math.min(1, r.collected / r.needed) * 100}%"></i></div>
+    <div class="sub2">${what}</div>${res || ""}</div>`;
+  const n = R.news, f = R.red_folder;
+  $("research").innerHTML =
+    row("News factor", "Recording the AI news score with every call, to test whether calls do better when the news agrees.", n,
+        n.agree ? `<div class="sub2">News agreed: <b>${p(n.agree.yes.hit)}</b> (${n.agree.yes.n}) · didn't: <b>${p(n.agree.no.hit)}</b> (${n.agree.no.n})</div>` : "")
+    + row("Big data days", "Recording high-impact US releases (CPI, jobs, Fed) inside each session, to test whether calls should be flagged or skipped on those days.", f,
+        f.high_impact ? `<div class="sub2">With a big release: <b>${p(f.high_impact.yes.hit)}</b> (${f.high_impact.yes.n}) · without: <b>${p(f.high_impact.no.hit)}</b> (${f.high_impact.no.n})</div>` : "");
+}
+function renderAlerts() {
+  const A = S.alerts || [];
+  const icon = {call: "🔔", result: "🏁", problem: "⚠️", drift: "📉"};
+  $("alerts").innerHTML = A.slice(0, 12).map(a => `<div class="hrow"><div><div class="a">${icon[a.kind] || "•"} ${esc(a.title)}</div>
+      <div class="b">${esc(a.body)}</div></div><div class="b" style="white-space:nowrap">${tET(a.at)}</div></div>`).join("")
+    || `<p class="empty">No alerts yet. New calls, results and any problems show up here and on your phone.</p>`;
 }
 function renderAccuracy() {
   const M = S.model && S.model.models;

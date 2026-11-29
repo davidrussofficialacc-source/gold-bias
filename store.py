@@ -38,6 +38,27 @@ def init():
             payload TEXT NOT NULL,
             ref_price REAL, end_price REAL, move REAL, result TEXT,
             UNIQUE(kind, day))""")
+        # Everything the phone should be told about: new calls, graded results, failures, drift warnings.
+        # `seq` only grows, so the phone remembers the last one it showed. `key` stops duplicates.
+        c.execute("""CREATE TABLE IF NOT EXISTS alerts (
+            seq INTEGER PRIMARY KEY AUTOINCREMENT, key TEXT UNIQUE NOT NULL, at TEXT NOT NULL,
+            kind TEXT NOT NULL, title TEXT NOT NULL, body TEXT NOT NULL)""")
+
+
+LABELS = {"ny": "New York", "overnight": "Overnight", "asia": "Asia", "sunday": "Sunday gap"}
+
+
+def add_alert(key: str, kind: str, title: str, body: str) -> bool:
+    """kind: call | result | problem | drift. Returns False if this key was already alerted."""
+    with _lock, _conn() as c:
+        cur = c.execute("INSERT OR IGNORE INTO alerts (key, at, kind, title, body) VALUES (?,?,?,?,?)",
+                        (key, now_et().isoformat(), kind, title, body))
+        return cur.rowcount == 1
+
+
+def alerts(limit: int = 30) -> list[dict]:
+    with _conn() as c:
+        return [dict(r) for r in c.execute("SELECT * FROM alerts ORDER BY seq DESC LIMIT ?", (limit,))]
 
 
 def save(kind: str, day: dt.date, start: dt.datetime, end: dt.datetime, combined: dict, payload: dict, replace=False):
@@ -121,7 +142,83 @@ def grade_pending() -> int:
             result = "win" if (move > 0) == (lean == "bullish") else "loss"
         _set(r["id"], ref[0], fin[0], move, result)
         graded += 1
+        add_alert(f"result:{r['id']}", "result",
+                  f"{LABELS.get(r['kind'], r['kind'])} call: {result.upper()} {move * 100:+.2f}%",
+                  f"Called {lean} for {r['day']}. Gold {ref[0]:,.1f} → {fin[0]:,.1f}.")
     return graded
+
+
+# ---------------------------------------------------------------- live record vs the backtest
+
+MIN_LIVE = 15          # graded calls needed before live accuracy is judged against the test
+
+
+def _graded(kind: str | None = None) -> list[dict]:
+    q = "SELECT id, kind, day, lean, result, move, payload FROM calls WHERE result IN ('win','loss','flat')"
+    args: tuple = ()
+    if kind:
+        q += " AND kind=?"
+        args = (kind,)
+    with _conn() as c:
+        rows = [_row(r) for r in c.execute(q + " ORDER BY start", args)]
+    return rows
+
+
+def _hit(rows: list[dict]) -> dict:
+    w = sum(r["result"] == "win" for r in rows)
+    l = sum(r["result"] == "loss" for r in rows)
+    n = w + l
+    return {"hit": round(w / n, 3) if n else None, "n": n,
+            "ci95": round(1.96 * (0.25 / n) ** 0.5, 3) if n else None}
+
+
+def live_vs_tested(model_stats: dict) -> dict:
+    """Per call type: live hit rate overall, by strong/weak and over the last 20, next to the tested rate.
+    status: too_early | on_track | below_tested (live is clearly worse: its 95% upper bound is under the
+    tested rate) | above_tested."""
+    out = {}
+    for kind in LABELS:
+        rows = [r for r in _graded(kind) if r["lean"] != "neutral"]
+        tested = (model_stats.get("models", {}).get(kind) or {}).get("all", {}).get("hit")
+        live = _hit(rows)
+        by = {g: _hit([r for r in rows if (r["payload"].get("combined") or {}).get("grade") == g]) for g in ("strong", "weak")}
+        if live["n"] < MIN_LIVE or tested is None:
+            status = "too_early"
+        elif live["hit"] + live["ci95"] < tested:
+            status = "below_tested"
+        elif live["hit"] - live["ci95"] > tested:
+            status = "above_tested"
+        else:
+            status = "on_track"
+        out[kind] = {**live, "tested": tested, "status": status, "strong": by["strong"], "weak": by["weak"],
+                     "last20": _hit(rows[-20:]), "needed": MIN_LIVE}
+    return out
+
+
+# ---------------------------------------------------------------- research log (news + data releases)
+
+RESEARCH_MIN = 30      # graded calls before a split is worth looking at
+
+
+def research_status() -> dict:
+    """Is the news factor, or a big US data release inside the session, related to whether calls work?
+    Uses what every call records in payload['research']. Shows progress until there is enough data."""
+    rows = [r for r in _graded() if r["lean"] != "neutral" and r["payload"].get("research")]
+    def split(pred):
+        a = [r for r in rows if pred(r)]
+        b = [r for r in rows if not pred(r)]
+        return {"yes": _hit(a), "no": _hit(b)}
+    sign = lambda r: 1 if r["lean"] == "bullish" else -1
+    with_news = [r for r in rows if r["payload"]["research"].get("news_score") is not None]
+    news = {"collected": len(with_news), "needed": RESEARCH_MIN,
+            # does the call work better when the news agreed with it?
+            "agree": split(lambda r: (r["payload"]["research"].get("news_score") or 0) * sign(r) > 0.05)
+            if len(with_news) >= RESEARCH_MIN else None}
+    red = {"collected": len(rows), "needed": RESEARCH_MIN,
+           # does the call work worse when a high-impact US release lands inside its session?
+           "high_impact": split(lambda r: bool(r["payload"]["research"].get("high_impact")))
+           if len(rows) >= RESEARCH_MIN else None}
+    return {"news": news, "red_folder": red}
 
 
 def _set(cid, ref, fin, move, result):

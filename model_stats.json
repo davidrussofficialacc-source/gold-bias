@@ -181,5 +181,7 @@
    },
    "note": "Made at 17:15 ET from the weekend move of gold-backed tokens (PAXG, XAUT), which trade while futures are shut. Small sample (about 100 weekends); the 10:00 preview is less reliable because less of the weekend is priced in."
   }
- }
+ },
+ "retested_at": "2026-11-29T02:14-05:00",
+ "warnings": []
 }

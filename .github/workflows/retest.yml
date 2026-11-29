@@ -1,0 +1,40 @@
+name: monthly-retest
+
+# On the 1st of each month: re-run the backtest on the latest data, refresh model_stats.json (the tested
+# accuracy the app shows next to every call) and commit it. If a model no longer beats "always bullish",
+# backtest.py writes a warning into model_stats.json and the app sends a phone alert.
+# The models themselves are NOT changed automatically: re-fitting every month would just chase noise.
+on:
+  schedule:
+    - cron: "30 13 1 * *"      # 1st of the month, 08:30/09:30 ET
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: retest
+  cancel-in-progress: false
+
+jobs:
+  retest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - name: Re-run the backtest
+        run: python backtest.py | tee retest.log
+      - name: Commit refreshed test results
+        run: |
+          if git diff --quiet model_stats.json; then echo "no change"; exit 0; fi
+          git config user.name "gold-bias-retest"
+          git config user.email "actions@users.noreply.github.com"
+          git add model_stats.json
+          git commit -m "Monthly re-test: refresh model_stats.json"
+          git pull --rebase origin main
+          git push origin HEAD:main

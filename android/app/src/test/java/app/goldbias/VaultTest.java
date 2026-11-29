@@ -42,6 +42,31 @@ public class VaultTest {
     }
 
     @Test
+    public void alertsAboveTheLastSeenOneAreNew() throws Exception {
+        JSONObject s = new JSONObject("{\"alerts\":[" +
+            "{\"seq\":7,\"kind\":\"result\",\"title\":\"New York call: WIN +0.40%\",\"body\":\"b\"}," +
+            "{\"seq\":6,\"kind\":\"call\",\"title\":\"Asia call: BULLISH\",\"body\":\"b\"}," +
+            "{\"seq\":5,\"kind\":\"call\",\"title\":\"old\",\"body\":\"b\"}]}");
+        Alerts.Result r = Alerts.newSince(s, 5);
+        assertEquals(7, r.maxSeq);
+        assertEquals(2, r.fresh.size());
+        assertEquals(6, r.fresh.get(0).seq);          // oldest first
+        assertTrue(r.newCall);
+        assertEquals(0, Alerts.newSince(s, 7).fresh.size());
+        assertTrue(!Alerts.newSince(s, 6).newCall);   // only a result is new
+    }
+
+    @Test
+    public void watchdogKnowsWhichCallEachSlotExpects() {
+        assertEquals("New York", Schedule.expected(ZonedDateTime.of(2026, 11, 30, 7, 48, 0, 0, Schedule.NY)));
+        assertEquals("", Schedule.expected(ZonedDateTime.of(2026, 11, 29, 7, 48, 0, 0, Schedule.NY)));     // Sunday
+        assertEquals("Sunday gap preview", Schedule.expected(ZonedDateTime.of(2026, 11, 29, 10, 3, 0, 0, Schedule.NY)));
+        assertEquals("overnight / Asia", Schedule.expected(ZonedDateTime.of(2026, 12, 1, 17, 33, 0, 0, Schedule.NY)));
+        assertEquals("", Schedule.expected(ZonedDateTime.of(2026, 12, 4, 17, 33, 0, 0, Schedule.NY)));     // Friday
+        assertEquals("", Schedule.expected(ZonedDateTime.of(2026, 12, 1, 10, 3, 0, 0, Schedule.NY)));      // weekday 10:03
+    }
+
+    @Test
     public void slotsSkipSaturdayAndFollowNewYorkTime() {
         // Saturday 12:00 ET -> Sunday 07:48 ET
         ZonedDateTime sat = ZonedDateTime.of(2026, 11, 28, 12, 0, 0, 0, Schedule.NY);

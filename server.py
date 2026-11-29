@@ -186,14 +186,32 @@ def make_call(kind: str, day: dt.date, replace: bool = False) -> dict:
                 gap = snap["gold"]["last"] * (0.0015 + 0.0025 * abs(combined["score"]))
             combined["gap_points"] = round(gap, 1)
             extra += (f"\nTypical gap size for a weekend like this (median in testing): about {gap:.0f} points. "
-                      f"Direction: Sunday calls tested close to a coin flip.")
+                      f"The direction comes from the gold tokens' weekend move.")
         writeup = ai.write_call(kind, combined, votes, levels, news, evs, extra)
+        # Recorded with every call so the untestable inputs can be tested once enough calls are graded.
+        research = {"news_score": news.get("news_score"), "news_source": news.get("source"),
+                    "news_provider": news.get("provider"),
+                    "high_impact": [e["title"] for e in evs if e.get("impact") == "High"],
+                    "medium_impact": [e["title"] for e in evs if e.get("impact") == "Medium"],
+                    "atm_iv": (levels or {}).get("atm_iv"), "expected_move": (levels or {}).get("expected_move")}
         payload = {"combined": combined, "votes": votes, "writeup": writeup, "levels": levels,
                    "events": evs, "news_themes": news.get("themes"), "news_source": news.get("source"),
-                   "gold_at_call": snap.get("gold", {}).get("last")}
+                   "gold_at_call": snap.get("gold", {}).get("last"), "research": research}
         store.save(kind, day, start, end, combined, payload, replace=replace)
         log(f"{kind} call for {day}: {combined['lean']} ({combined['score']:+.2f}), write-up by {writeup['source']}")
-        return store.get(kind, day)
+        saved = store.get(kind, day)
+        call_alert(saved)
+        return saved
+
+
+def call_alert(c: dict):
+    comb = c["payload"]["combined"]
+    t = comb.get("tested")
+    body = (f"{round(t['hit'] * 100)}% right in testing" if t else
+            "No clear lean" if comb["lean"] == "neutral" else "Not backtested")
+    hm = lambda iso: dt.datetime.fromisoformat(iso).strftime("%H:%M")
+    store.add_alert(f"call:{c['id']}", "call", f"{store.LABELS.get(c['kind'], c['kind'])} call: {comb['lean'].upper()}",
+                    f"{body} · {hm(c['start'])} to {hm(c['end'])} ET")
 
 
 def ensure(kind: str, day: dt.date, due: dt.datetime | None = None):
@@ -210,9 +228,24 @@ def ensure(kind: str, day: dt.date, due: dt.datetime | None = None):
         if early:
             log(f"{kind} call for {day} was made early; remaking it at its scheduled time")
         make_call(kind, day, replace=early)
-    except Exception:
+    except Exception as e:
         _fail[key] = time.time()
         log(f"{kind} call for {day} failed:\n{traceback.format_exc(limit=3)}")
+        store.add_alert(f"failed:{kind}:{day}", "problem", f"{store.LABELS.get(kind, kind)} call failed",
+                        f"Couldn't make the {day} call: {str(e)[:120] or type(e).__name__}. It will keep retrying.")
+
+
+def health_alerts():
+    """Warn once when live accuracy is clearly below the backtest, or the monthly re-test flags a model."""
+    month = now_et().strftime("%Y-%m")
+    for kind, s in store.live_vs_tested(engine.MODEL_STATS).items():
+        if s["status"] == "below_tested":
+            store.add_alert(f"drift:{kind}:{month}", "drift", f"{store.LABELS[kind]} calls below their test",
+                            f"Live {round(s['hit'] * 100)}% over {s['n']} calls vs {round(s['tested'] * 100)}% in testing. "
+                            f"Treat these calls with extra caution.")
+    for w in engine.MODEL_STATS.get("warnings", []):
+        store.add_alert(f"retest:{engine.MODEL_STATS.get('tested_to')}:{w['kind']}", "drift",
+                        f"Re-test: {store.LABELS.get(w['kind'], w['kind'])} model weakened", w["text"])
 
 
 def tick():
@@ -236,6 +269,7 @@ def tick():
     n = store.grade_pending()
     if n:
         log(f"graded {n} call(s)")
+    health_alerts()
 
 
 def scheduler():
@@ -313,6 +347,9 @@ def state():
         "history": store.history(),
         "stats": store.stats(),
         "model": engine.MODEL_STATS,
+        "live_vs_tested": store.live_vs_tested(engine.MODEL_STATS),
+        "research": store.research_status(),
+        "alerts": store.alerts(),
         "ai": ai.status(),
         "log": log_lines[-12:],
     }
@@ -359,7 +396,8 @@ def pine():
     lv = data.gold_levels()
     if lv.get("error"):
         raise HTTPException(503, lv["error"])
-    stamp = now_et().strftime("%Y-%m-%d %H:%M ET")
+    now = now_et()
+    stamp = now.strftime("%Y-%m-%d %H:%M ET")
     em = lv["expected_move"] or 0
     spot = lv["gc_spot"]
     lines = [
@@ -376,8 +414,21 @@ def pine():
         f'if barstate.islastconfirmedhistory\n    label.new(bar_index + 3, lvl{i}, "{n} " + str.tostring(lvl{i}), '
         f'style=label.style_none, textcolor={c})'
         for i, (n, v, c) in enumerate(lines) if v)
-    return (f"//@version=5\n// Gold Bias levels, generated {stamp} from GLD options (delayed). Paste into the Pine editor.\n"
-            f'indicator("Gold Bias levels", overlay=true, max_labels_count=20)\n{body}\n')
+    # The levels are fixed numbers: TradingView scripts can't fetch outside data, so this never updates by
+    # itself. The age label turns into a warning after 24h so stale levels are obvious; re-copy from the app.
+    age = (f'gen = timestamp("America/New_York", {now.year}, {now.month}, {now.day}, {now.hour}, {now.minute})\n'
+           f'var label ageLbl = na\n'
+           f'if barstate.islast\n'
+           f'    hrs = (timenow - gen) / 3600000.0\n'
+           f'    stale = hrs > 24\n'
+           f'    txt = stale ? "Gold Bias levels are " + str.tostring(math.round(hrs / 24, 1)) + " days old: re-copy from the app" '
+           f': "Gold Bias levels from {stamp}"\n'
+           f'    label.delete(ageLbl)\n'
+           f'    ageLbl := label.new(bar_index + 3, high, txt, style=label.style_label_left, '
+           f'color=stale ? color.new(color.red, 20) : color.new(color.gray, 70), textcolor=color.white, size=size.small)\n')
+    return (f"//@version=6\n// Gold Bias levels, generated {stamp} from GLD options (delayed), in gold futures (GC) prices:\n"
+            f"// use it on a GC1! chart. The levels are fixed numbers and do not update; copy a fresh script from the app.\n"
+            f'indicator("Gold Bias levels", overlay=true, max_labels_count=20)\n{body}\n{age}')
 
 
 @app.get("/")
