@@ -1,5 +1,26 @@
 # Changelog
 
+## 2026-11-30 — Bad-price checks, monthly report, journal review, widget, Keystore
+
+- **Bad-price checks (`data.clean_bars`, AUDIT D3):** every download is sorted into time order.
+  - Dropped: duplicate timestamps, and bars with missing, infinite, zero or negative prices, a high below the low, or an open/close outside the high-low range.
+  - What was removed is counted in System status ("Bad price bars removed this run"). Nothing is filled in.
+- **Monthly report:** on the 1st (from 09:30 ET), one notification covering:
+  - the past month, per type;
+  - range coverage;
+  - the live record so far vs the backtest;
+  - research progress;
+  - the next checkpoint.
+- **Journal:**
+  - notes can be tagged Followed / Skipped / Went against;
+  - a new Journal card (Record tab) lists notes with each call's result, filterable, and compares how often the calls you followed vs skipped were right.
+- **Phone (next APK):**
+  - the widget shows the expected range and a countdown ("live · 3h 12m left", "starts in 20m");
+  - the saved password is sealed with an Android Keystore key. Old saved passwords move over automatically, and if the Keystore is unavailable the old storage is used;
+  - "report" alerts go to the Results channel;
+  - the emulator test now checks the Keystore round trip.
+- **Tests:** `tests/test_data.py` (4) and a monthly report test. 95 Python tests in total.
+
 ## 2026-11-30 — Roadmap, session replay, journal notes, more alerts
 
 - **`ROADMAP.md`:** the full list of improvements (Now / Next / Later / Won't do), plus pre-set checkpoints. Each checkpoint now sends a "Checkpoint" alert when reached, so reviews happen on schedule:

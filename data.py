@@ -49,6 +49,34 @@ def cached(key, ttl: float, fn):
 
 # ---------------------------------------------------------------- prices
 
+BAR_ISSUES: dict = {}       # (ticker, interval) -> what clean_bars() removed on the last download
+
+
+def clean_bars(h):
+    """Drop price bars that can't be right, and say how many (AUDIT_REPORT D3): out-of-order or duplicate
+    timestamps, missing / infinite / zero / negative prices, a high below the low, or an open/close outside
+    the bar's own high-low range. Nothing is invented or filled in; bad bars are simply left out."""
+    import numpy as np
+    report = {"rows": int(len(h))}
+    if not h.index.is_monotonic_increasing:
+        report["out_of_order"] = True
+        h = h.sort_index()
+    dup = h.index.duplicated(keep="last")
+    report["duplicates"] = int(dup.sum())
+    h = h[~dup]
+    cols = [c for c in ("Open", "High", "Low", "Close") if c in h.columns]
+    vals = h[cols].astype(float)
+    bad = ~np.isfinite(vals).all(axis=1) | (vals <= 0).any(axis=1)
+    if {"High", "Low"} <= set(cols):
+        hi, lo, tol = vals["High"], vals["Low"], vals["High"].abs() * 1e-6
+        bad |= hi < lo - tol
+        for c in ("Open", "Close"):
+            if c in cols:
+                bad |= (vals[c] > hi + tol) | (vals[c] < lo - tol)
+    report["invalid"] = int(bad.sum())
+    return h[~bad], report
+
+
 def history(ticker: str, period: str, interval: str, ttl: float = 180):
     def fetch():
         h = yf.Ticker(ticker).history(period=period, interval=interval, auto_adjust=False)
@@ -56,6 +84,8 @@ def history(ticker: str, period: str, interval: str, ttl: float = 180):
             return h
         h = h.dropna(subset=["Close"])
         h.index = h.index.tz_convert(ET) if h.index.tz is not None else h.index.tz_localize(ET)
+        h, report = clean_bars(h)
+        BAR_ISSUES[(ticker, interval)] = report
         return h
     return cached(("h", ticker, period, interval), ttl, fetch)
 

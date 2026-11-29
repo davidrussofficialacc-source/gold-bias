@@ -30,12 +30,86 @@ public final class Checker {
         return c.getSharedPreferences("goldbias", Context.MODE_PRIVATE);
     }
 
+    // ---- The saved password is sealed with an AES key that lives in the Android Keystore (hardware-backed
+    // on most phones and never leaves it), so the app's storage only holds ciphertext. If the Keystore is
+    // unavailable the old plain storage is used, so notifications keep working. (AUDIT_REPORT X6)
+    static final String KS_ALIAS = "goldbias_pw";
+
+    private static javax.crypto.SecretKey ksKey() throws Exception {
+        java.security.KeyStore ks = java.security.KeyStore.getInstance("AndroidKeyStore");
+        ks.load(null);
+        if (!ks.containsAlias(KS_ALIAS)) {
+            javax.crypto.KeyGenerator kg = javax.crypto.KeyGenerator.getInstance(
+                    android.security.keystore.KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore");
+            kg.init(new android.security.keystore.KeyGenParameterSpec.Builder(KS_ALIAS,
+                    android.security.keystore.KeyProperties.PURPOSE_ENCRYPT | android.security.keystore.KeyProperties.PURPOSE_DECRYPT)
+                    .setBlockModes(android.security.keystore.KeyProperties.BLOCK_MODE_GCM)
+                    .setEncryptionPaddings(android.security.keystore.KeyProperties.ENCRYPTION_PADDING_NONE)
+                    .setKeySize(256).build());
+            kg.generateKey();
+        }
+        return ((java.security.KeyStore.SecretKeyEntry) ks.getEntry(KS_ALIAS, null)).getSecretKey();
+    }
+
+    static String seal(String plain) throws Exception {
+        javax.crypto.Cipher c = javax.crypto.Cipher.getInstance("AES/GCM/NoPadding");
+        c.init(javax.crypto.Cipher.ENCRYPT_MODE, ksKey());
+        java.util.Base64.Encoder b = java.util.Base64.getEncoder();
+        return b.encodeToString(c.getIV()) + ":" + b.encodeToString(c.doFinal(plain.getBytes(StandardCharsets.UTF_8)));
+    }
+
+    static String unseal(String sealed) throws Exception {
+        String[] parts = sealed.split(":", 2);
+        java.util.Base64.Decoder b = java.util.Base64.getDecoder();
+        javax.crypto.Cipher c = javax.crypto.Cipher.getInstance("AES/GCM/NoPadding");
+        c.init(javax.crypto.Cipher.DECRYPT_MODE, ksKey(), new javax.crypto.spec.GCMParameterSpec(128, b.decode(parts[0])));
+        return new String(c.doFinal(b.decode(parts[1])), StandardCharsets.UTF_8);
+    }
+
+    /** For the emulator test: seal and unseal a dummy value. */
+    static String keystoreSelfTest() {
+        try {
+            return "selftest-value".equals(unseal(seal("selftest-value"))) ? "ok" : "mismatch";
+        } catch (Exception e) {
+            return "failed: " + e;
+        }
+    }
+
+    static String getPassword(Context ctx) {
+        SharedPreferences p = prefs(ctx);
+        String sealed = p.getString("pw_sealed", null);
+        if (sealed != null) {
+            try {
+                return unseal(sealed);
+            } catch (Exception e) {
+                // Key lost (e.g. app data restored to another phone): forget it; the app asks again on next open.
+                Log.w(TAG, "saved password can't be unsealed; waiting for the app to be unlocked again");
+                p.edit().remove("pw_sealed").apply();
+                return null;
+            }
+        }
+        String plain = p.getString("pw", null);           // saved by an older version: move it into the Keystore
+        if (plain != null) {
+            try {
+                p.edit().putString("pw_sealed", seal(plain)).remove("pw").apply();
+            } catch (Exception e) {
+                Log.w(TAG, "Keystore unavailable, password stays in app storage: " + e);
+            }
+        }
+        return plain;
+    }
+
     static void savePassword(Context c, String pw) {
         if (pw == null || pw.isEmpty()) return;
         SharedPreferences p = prefs(c);
-        if (pw.equals(p.getString("pw", null))) return;
+        if (pw.equals(getPassword(c))) return;
         // New password: forget the cached state so the next check decrypts fresh.
-        p.edit().putString("pw", pw).remove("fp").apply();
+        try {
+            p.edit().putString("pw_sealed", seal(pw)).remove("pw").remove("fp").apply();
+        } catch (Exception e) {
+            Log.w(TAG, "Keystore unavailable, password kept in app storage: " + e);
+            p.edit().putString("pw", pw).remove("pw_sealed").remove("fp").apply();
+        }
     }
 
     /** Returns true when at least one new call was found (and notified). */
@@ -49,7 +123,7 @@ public final class Checker {
 
     private static synchronized boolean checkNow(Context ctx) {
         SharedPreferences p = prefs(ctx);
-        String pw = p.getString("pw", null);
+        String pw = getPassword(ctx);
         if (pw == null) return false;
         try {
             // After an update that added the widget, read the current state once even if it isn't new.
@@ -64,7 +138,7 @@ public final class Checker {
                 state = new JSONObject(Vault.decryptString(blob, pw));
             } catch (javax.crypto.AEADBadTagException e) {
                 Log.w(TAG, "wrong password saved; waiting for the app to be unlocked again");
-                p.edit().remove("pw").apply();
+                p.edit().remove("pw").remove("pw_sealed").apply();
                 return false;
             }
 
@@ -136,7 +210,7 @@ public final class Checker {
     // "calls" keeps its old id, so settings made for it before carry over.
     static final String[][] CHANNELS = {
             {CHANNEL, "Calls and briefs", "Each new call with its brief", "high"},
-            {"results", "Results and recaps", "Graded results and the weekly recap", "default"},
+            {"results", "Results and recaps", "Graded results, the weekly recap and the monthly report", "default"},
             {"warnings", "Problems", "Failed or missing calls, accuracy slipping", "high"},
             {"market", "Market alerts", "Range breaks, data releases, wall touches, level changes, holidays", "high"},
             {"checkpoints", "Checkpoints", "When a scheduled review point is reached", "default"},
@@ -145,7 +219,7 @@ public final class Checker {
     static String channelFor(String kind) {
         switch (kind == null ? "" : kind) {
             case "call": return CHANNEL;
-            case "result": return "results";
+            case "result": case "report": return "results";
             case "problem": case "drift": return "warnings";
             case "checkpoint": return "checkpoints";
             case "break": case "touch": case "release": case "levels": case "holiday": return "market";

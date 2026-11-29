@@ -30,7 +30,9 @@ final class WidgetData {
                         .put("end", o.optString("end", ""))
                         .put("result", o.isNull("result") ? "" : o.optString("result", ""))
                         .put("hit", t == null ? -1 : t.optDouble("hit", -1))
-                        .put("half", r == null ? -1 : r.optDouble("half", -1)));
+                        .put("half", r == null ? -1 : r.optDouble("half", -1))
+                        .put("lo", r == null ? -1 : r.optDouble("lo", -1))
+                        .put("hi", r == null ? -1 : r.optDouble("hi", -1)));
             }
         }
         return new JSONObject().put("calls", arr).put("now", state.optString("now", ""));
@@ -93,10 +95,16 @@ final class WidgetData {
         return t >= 0 && iso.length() >= t + 6 ? iso.substring(t + 1, t + 6) : "";
     }
 
+    /** "3h 12m" / "45m" (the widget redraws every check, so this is accurate to a few minutes). */
+    static String left(long ms) {
+        long m = Math.max(0, ms / 60000);
+        return m >= 60 ? (m / 60) + "h " + (m % 60) + "m" : m + "m";
+    }
+
     static String status(JSONObject c, long now) {
         long s = ms(c.optString("start")), e = ms(c.optString("end"));
-        if (s <= now && now < e) return "live · until " + hhmm(c.optString("end")) + " ET";
-        if (now < s) return "starts " + hhmm(c.optString("start")) + " ET";
+        if (s <= now && now < e) return "live · " + left(e - now) + " left";
+        if (now < s) return s - now < 12 * 3600000L ? "starts in " + left(s - now) : "starts " + hhmm(c.optString("start")) + " ET";
         String r = c.optString("result", "");
         return r.isEmpty() ? "ended · grading" : "ended · " + r.toUpperCase(Locale.US);
     }
@@ -107,6 +115,14 @@ final class WidgetData {
                 : hit >= 0 ? "Backtest " + Math.round(hit * 100) + "% (in-sample)" : "Not backtested";
         if (half > 0) s += " · range ±" + Math.round(half);
         return s;
+    }
+
+    /** "Range 3,634–3,715 · ends 02:00 ET", or "" when the call has no range (Sunday gap). */
+    static String range(JSONObject c) {
+        double lo = c.optDouble("lo", -1), hi = c.optDouble("hi", -1);
+        String end = hhmm(c.optString("end"));
+        if (lo <= 0 || hi <= 0) return end.isEmpty() ? "" : "Ends " + end + " ET";
+        return String.format(Locale.US, "Range %,.0f–%,.0f", lo, hi) + (end.isEmpty() ? "" : " · ends " + end + " ET");
     }
 
     static String arrow(String lean) {

@@ -77,6 +77,10 @@ public class MainActivity extends Activity {
         if (saved != null) web.restoreState(saved);
         else web.loadUrl(Checker.SITE);
 
+        // The emulator test launches with this flag to check the Keystore round trip (seal + unseal a dummy value).
+        if (getIntent() != null && getIntent().getBooleanExtra("gb_selftest", false)) {
+            new Thread(() -> android.util.Log.i(Checker.TAG, "keystore selftest: " + Checker.keystoreSelfTest())).start();
+        }
         Checker.ensureChannel(this);
         if (Build.VERSION.SDK_INT >= 33
                 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {

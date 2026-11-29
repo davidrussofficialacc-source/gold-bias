@@ -9,7 +9,7 @@ fail=0
 adb install -r "$APK"
 adb shell pm grant $PKG android.permission.POST_NOTIFICATIONS || true
 adb logcat -c
-adb shell am start -W -n $PKG/.MainActivity
+adb shell am start -W -n $PKG/.MainActivity --ez gb_selftest true
 sleep 30
 adb shell screencap -p /sdcard/launch.png && adb pull /sdcard/launch.png smoke/launch.png
 
@@ -32,6 +32,8 @@ adb shell am broadcast -a android.intent.action.MY_PACKAGE_REPLACED -p $PKG > /d
 sleep 5
 
 adb logcat -d > smoke/logcat.txt
+# Saved password is sealed with the Android Keystore: the round trip must work on a real Android image
+grep -q "keystore selftest: ok" smoke/logcat.txt && echo "ok: keystore seal/unseal" || { echo "FAIL: keystore"; grep "keystore selftest" smoke/logcat.txt; fail=1; }
 if grep -q "FATAL EXCEPTION" smoke/logcat.txt; then
   echo "FAIL: crash"; grep -A 25 "FATAL EXCEPTION" smoke/logcat.txt | head -60; fail=1
 else

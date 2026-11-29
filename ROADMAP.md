@@ -39,12 +39,12 @@ These are fixed in advance so results are looked at on schedule, not after a luc
 
 | Item | What it gives | Effort |
 |---|---|---|
-| Make the code private too | Moves the page to Cloudflare and makes the GitHub repo private; runs only around call and grading times to stay inside the free 2,000 Actions minutes | Medium |
-| Corrupt-bar checks (AUDIT D3) | Reject duplicate, zero or impossible price bars from Yahoo before they are used | Small |
-| Widget: range and countdown | The home-screen widget also shows the expected range and time to the session's end | Small (APK) |
-| Journal review page | Your notes next to results, filterable ("calls I followed vs skipped") | Small, after notes exist |
-| Android Keystore for the saved password | Small security gain (AUDIT X6) | Small (APK) |
-| Monthly report | One end-of-month summary: live vs backtest, range coverage, research progress | Small |
+| Make the code private too | Moves the page to Cloudflare and makes the GitHub repo private. **Trade-off:** the free private plan has 2,000 Actions minutes a month, so cloud checks drop from every 15 min to about every 30 min (calls still on time; alerts up to ~30 min later) | Medium |
+| Export your data | Download all calls, results and journal notes as a spreadsheet (CSV) for your own analysis | Small |
+| App lock | Fingerprint / face to open the app on the phone | Small (APK) |
+| Your own price alerts | "Tell me when gold reaches 3,700": personal levels, not signals | Small |
+
+Done 2026-11-30: corrupt-bar checks, monthly report, journal review (with followed / skipped tags), widget range and countdown, Keystore for the saved password.
 
 ## Later / only if a checkpoint says so
 

@@ -3,7 +3,7 @@
      and alarm also redraws it, so it normally updates within a few minutes of a new call. -->
 <appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
     android:minWidth="180dp"
-    android:minHeight="110dp"
+    android:minHeight="120dp"
     android:minResizeWidth="180dp"
     android:minResizeHeight="90dp"
     android:targetCellWidth="3"

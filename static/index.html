@@ -193,6 +193,10 @@
   details.bsec .watch { margin-bottom: 12px; }
   .brief #copybrief { margin-top: 12px; }
   .bnote { margin-top: 12px; }
+  .btags { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+  .btags button { background: var(--panel2); border: 1px solid var(--line2); color: var(--muted); border-radius: 99px;
+    padding: 6px 12px; font: inherit; font-size: 12.5px; cursor: pointer; }
+  .btags button.on { border-color: var(--gold); color: var(--text); background: rgba(227,179,65,.14); }
   .bk2 { font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: 1px; color: var(--muted); margin-bottom: 6px; }
   .bk2 span { text-transform: none; letter-spacing: 0; font-weight: 400; color: var(--dim); margin-left: 6px; }
   .bnote textarea { width: 100%; box-sizing: border-box; background: var(--panel2); color: var(--text); border: 1px solid var(--line2);
@@ -417,6 +421,10 @@
       <div class="card">
         <h2>Live vs backtest <span class="r">is it holding up?</span></h2>
         <div class="acc num" id="lvt"></div>
+      </div>
+      <div class="card">
+        <h2>Journal <span class="r">your notes vs results</span></h2>
+        <div class="acc num" id="journal"></div>
       </div>
       <div class="card">
         <h2>System status <span class="r">is it updating?</span></h2>
@@ -771,7 +779,7 @@ function briefText(c) {
   if (b.change.length) L.push("", "What would change it:", ...b.change.map(x => "- " + x));
   if (b.data) L.push("", b.data);
   const n = NOTES && NOTES[noteKey(c)];
-  if (n) L.push("", `My notes (${fullET(n.at)} ET):`, n.text);
+  if (n) L.push("", `My notes (${fullET(n.at)} ET)${n.tag ? " · " + TAGS[n.tag] : ""}:`, n.text);
   L.push("", "Bias only, not trading advice. Backtest rates are in-sample.");
   return L.join("\n");
 }
@@ -802,9 +810,11 @@ async function loadNotes(force) {
   } catch { NOTES = NOTES || {}; }
   return NOTES;
 }
-async function saveNote(key, text) {
+const TAGS = {followed: "Followed", skipped: "Skipped", against: "Went against"};
+async function saveNote(key, text, tag) {
   const notes = {...(await loadNotes(true))};                    // re-read first, so another device's notes survive
-  if (text.trim()) notes[key] = {text: text.trim(), at: new Date().toISOString()}; else delete notes[key];
+  if (text.trim() || tag) notes[key] = {text: text.trim(), tag: tag || null, at: new Date().toISOString()};
+  else delete notes[key];
   if (!STATIC) {
     const r = await fetch("/api/notes", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(notes)});
     if (!r.ok) throw new Error(r.status);
@@ -825,8 +835,10 @@ function noteHTML(c) {
     if (!notesLoading) { notesLoading = true; loadNotes().then(() => { notesLoading = false; renderDetail(); }); }
     return `<div class="bnote"><div class="bcut">Loading your notes…</div></div>`;
   }
-  const n = NOTES[noteKey(c)];
+  const n = NOTES[noteKey(c)], tag = n && n.tag;
   return `<div class="bnote"><div class="bk2">Your notes <span>private · encrypted</span></div>
+    <div class="btags" id="notetags" data-tag="${esc(tag || "")}">${Object.entries(TAGS).map(([k, v]) =>
+      `<button type="button" data-tag="${k}" class="${tag === k ? "on" : ""}">${v}</button>`).join("")}</div>
     <textarea id="note" data-key="${esc(noteKey(c))}" rows="3" placeholder="What did you do with this call, and why?">${esc(n ? n.text : "")}</textarea>
     <div class="bnrow"><span id="notestat" class="bcut">${n ? "Saved " + fullET(n.at) + " ET" : ""}</span>
       <button class="more" id="savenote" type="button">Save note</button></div></div>`;
@@ -882,7 +894,7 @@ function renderBrief(c) {
 // ---- Past briefs: briefs.enc (or /api/briefs) holds recent official calls; loaded only when you look back.
 let BRIEFS = null, shownBrief = null;
 const briefPick = {};                       // kind -> day being viewed (absent = latest)
-async function loadBriefs() {
+async function loadBriefs(quiet) {
   if (BRIEFS) return BRIEFS;
   try {
     if (!STATIC) BRIEFS = await (await fetch("/api/briefs")).json();
@@ -891,8 +903,38 @@ async function loadBriefs() {
       if (!r.ok) throw new Error(r.status);
       BRIEFS = await decryptBlob(await r.text(), localStorage.getItem("gb_pw"));
     }
-  } catch { BRIEFS = []; toast("Past briefs aren't available yet"); }
+  } catch { BRIEFS = []; if (!quiet) toast("Past briefs aren't available yet"); }
   return BRIEFS;
+}
+
+// ---- Journal review (Record tab): your notes next to how each call turned out.
+let journalFilter = "all", journalLoading = false;
+function renderJournal() {
+  const box = $("journal");
+  if (!box) return;
+  if (!NOTES || !BRIEFS) {
+    if (!journalLoading) { journalLoading = true; Promise.all([loadNotes(), loadBriefs(true)]).then(() => { journalLoading = false; renderJournal(); }); }
+    box.innerHTML = `<p class="empty">Loading your journal…</p>`; return;
+  }
+  const calls = {};
+  for (const c of [...BRIEFS, ...Object.values(S.calls).filter(Boolean)]) calls[noteKey(c)] = c;
+  const rows = Object.entries(NOTES).map(([k, n]) => ({k, n, c: calls[k]}))
+    .sort((a, b) => (b.c ? new Date(b.c.start) : 0) - (a.c ? new Date(a.c.start) : 0) || (b.n.at > a.n.at ? 1 : -1));
+  if (!rows.length) { box.innerHTML = `<p class="empty">No notes yet. Add one on any brief (Today tab), and tag whether you followed or skipped the call.</p>`; return; }
+  // Were the calls you followed right more often than the ones you skipped? (directional calls only)
+  const stat = tag => { const g = rows.filter(r => r.n.tag === tag && r.c && ["win", "loss"].includes(r.c.result) && r.c.lean !== "neutral");
+    return {n: g.length, w: g.filter(r => r.c.result === "win").length}; };
+  const s = Object.fromEntries(Object.keys(TAGS).map(t => [t, stat(t)]));
+  const line = t => s[t].n ? `${TAGS[t]}: call right ${s[t].w} of ${s[t].n}` : "";
+  const sum = Object.keys(TAGS).map(line).filter(Boolean).join(" · ");
+  const shown = rows.filter(r => journalFilter === "all" || (journalFilter === "untagged" ? !r.n.tag : r.n.tag === journalFilter));
+  box.innerHTML = `<div class="btags" id="jfilter">${[["all", "All"], ...Object.entries(TAGS), ["untagged", "Untagged"]].map(([k, v]) =>
+      `<button type="button" data-f="${k}" class="${journalFilter === k ? "on" : ""}">${v}</button>`).join("")}</div>
+    ${sum ? `<div class="sub2" style="margin:6px 0 4px">${esc(sum)}${rows.length < 30 ? " · too few to judge yet" : ""}</div>` : ""}
+    ${shown.map(({k, n, c}) => `<div class="hrow"><div>
+      <div class="a">${c ? `${SHORT[c.kind]} · <span class="${c.lean}">${c.lean}</span> · ${dayD(c.day)}` : esc(k)}${n.tag ? ` · <b>${TAGS[n.tag]}</b>` : ""}</div>
+      <div class="b" style="white-space:pre-line">${esc(n.text || "")}</div></div>${c ? resultTag(c) : ""}</div>`).join("") || `<p class="empty">Nothing in this filter.</p>`}`;
+  box.querySelectorAll("[data-f]").forEach(b => b.onclick = () => { journalFilter = b.dataset.f; renderJournal(); });
 }
 function briefList(kind) {
   const latest = S.calls[kind], seen = new Set(), out = [];
@@ -920,7 +962,8 @@ function pickerHTML(list, i) {
 
 function renderDetail() {
   // Keep a note being typed when the page refreshes its data in the background.
-  const nt = $("note"), draft = nt && nt.dataset.dirty ? {key: nt.dataset.key, val: nt.value} : null;
+  const nt = $("note"), draft = nt && nt.dataset.dirty
+    ? {key: nt.dataset.key, val: nt.value, tag: ($("notetags") || {dataset: {}}).dataset.tag} : null;
   let votes, body = "";
   if (sel === "now") {
     votes = S.live.votes;
@@ -951,9 +994,19 @@ function renderDetail() {
   if (ta) {
     if (draft && draft.key === ta.dataset.key) { ta.value = draft.val; ta.dataset.dirty = "1"; }
     ta.oninput = () => { ta.dataset.dirty = "1"; $("notestat").textContent = "Not saved yet"; };
+    const tags = $("notetags");
+    if (draft && draft.tag != null) tags.dataset.tag = draft.tag;
+    tags.querySelectorAll("button").forEach(b => {
+      b.classList.toggle("on", b.dataset.tag === tags.dataset.tag);
+      b.onclick = () => {
+        tags.dataset.tag = tags.dataset.tag === b.dataset.tag ? "" : b.dataset.tag;   // tap again to clear
+        tags.querySelectorAll("button").forEach(x => x.classList.toggle("on", x.dataset.tag === tags.dataset.tag));
+        ta.dataset.dirty = "1"; $("notestat").textContent = "Not saved yet";
+      };
+    });
     $("savenote").onclick = async () => {
       const btn = $("savenote"); btn.disabled = true; btn.textContent = "Saving…";
-      try { await saveNote(ta.dataset.key, ta.value); delete ta.dataset.dirty; toast("Note saved"); renderDetail(); }
+      try { await saveNote(ta.dataset.key, ta.value, tags.dataset.tag); delete ta.dataset.dirty; toast("Note saved"); renderDetail(); }
       catch (e) { btn.disabled = false; btn.textContent = "Save note"; toast("Couldn't save the note: " + e.message); }
     };
   }
@@ -1084,7 +1137,7 @@ function renderHistory() {
           ? ` · ${h.range.inside ? "in range" : "beyond range"} ±${fmt(h.range.half, 0)}` : ""}</div></div>${resultTag(h)}</div>`).join("")
     || `<p class="empty">No calls logged yet.</p>`;
   $("log").textContent = S.log.join("\n");
-  renderAccuracy(); renderLiveVsTested(); renderResearch(); renderAlerts(); renderPipeline();
+  renderAccuracy(); renderLiveVsTested(); renderResearch(); renderAlerts(); renderPipeline(); renderJournal();
 }
 const STATUS = {too_early: ["Too early", ""], on_track: ["On track", "good"], below_tested: ["Below test", "bad"], above_tested: ["Above test", "good"]};
 function renderLiveVsTested() {
@@ -1134,7 +1187,7 @@ function renderResearch() {
 function renderAlerts() {
   const A = S.alerts || [];
   const icon = {call: "🔔", result: "🏁", problem: "⚠️", drift: "📉", break: "⚡", holiday: "📅",
-                release: "⏰", touch: "📍", levels: "📐", checkpoint: "🎯"};
+                release: "⏰", touch: "📍", levels: "📐", checkpoint: "🎯", report: "📊"};
   $("alerts").innerHTML = A.slice(0, 12).map(a => `<div class="hrow"><div><div class="a">${icon[a.kind] || "•"} ${esc(a.title)}</div>
       <div class="b" style="white-space:pre-line">${esc(a.body)}</div></div><div class="b" style="white-space:nowrap">${tET(a.at)}</div></div>`).join("")
     || `<p class="empty">No alerts yet. New calls, results and any problems show up here and on your phone.</p>`;
@@ -1189,6 +1242,7 @@ function renderPipeline() {
     <div class="sub2">Last cloud run finished: ${ago(P.last_run_ok_at)}${P.last_run_seconds ? ` in ${P.last_run_seconds}s` : ""} · AI pass: ${ago(P.last_ai_at)}</div>
     <div class="sub2">Latest call made: ${ago(P.last_call_created_at)}</div>
     <div class="sub2">Market data this run: ${d.failed && d.failed.length ? `<b style="color:var(--amber)">failed: ${esc(d.failed.join(", "))}</b>` : "all downloaded"}${d.stale && d.stale.length ? ` · <b style="color:var(--amber)">old: ${esc(d.stale.join(", "))}</b>` : ""}</div>
+    <div class="sub2">Bad price bars removed this run: ${d.cleaned && d.cleaned.length ? `<b style="color:var(--amber)">${esc(d.cleaned.join("; "))}</b>` : "none"}</div>
     <div class="sub2">Last problem: ${e ? `${esc(e.where)}: ${esc(e.error)} (${tET(e.at)})` : "none recorded"}</div>
     <div class="sub2 muted" style="font-size:12px">A run that crashes publishes nothing, so the age of the published data is the main health signal.
       GitHub also emails you about failed workflow runs, and your phone warns when a scheduled call doesn't arrive.</div>`;

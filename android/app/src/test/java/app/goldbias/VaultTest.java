@@ -70,6 +70,7 @@ public class VaultTest {
     public void eachAlertKindHasItsChannel() {
         assertEquals("calls", Checker.channelFor("call"));
         assertEquals("results", Checker.channelFor("result"));
+        assertEquals("results", Checker.channelFor("report"));
         assertEquals("warnings", Checker.channelFor("problem"));
         assertEquals("warnings", Checker.channelFor("drift"));
         assertEquals("market", Checker.channelFor("touch"));

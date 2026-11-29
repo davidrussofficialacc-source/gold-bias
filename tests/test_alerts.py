@@ -120,6 +120,27 @@ class Checkpoints(TempDB):
         self.assertEqual(store.sunday_evening_count(), 1)
 
 
+class MonthlyReport(TempDB):
+    def test_sent_on_the_first_once_with_last_months_numbers(self):
+        for i, res in enumerate(("win", "win", "loss")):
+            d = dt.date(2026, 11, 2) + dt.timedelta(days=i)
+            _, row = self.record(dt.datetime.combine(d, dt.time(7, 45), ET), day=d)
+            with store._conn() as c:
+                c.execute("UPDATE calls SET result=? WHERE id=?", (res, row["id"]))
+        server.monthly_report(dt.datetime(2026, 12, 1, 9, 0, tzinfo=ET))         # before 09:30: not yet
+        self.assertEqual(alerts("report"), [])
+        server.monthly_report(dt.datetime(2026, 12, 1, 10, 0, tzinfo=ET))
+        server.monthly_report(dt.datetime(2026, 12, 1, 11, 0, tzinfo=ET))
+        server.monthly_report(dt.datetime(2026, 12, 2, 10, 0, tzinfo=ET))         # not the 1st
+        a = alerts("report")
+        self.assertEqual([x["title"] for x in a], ["Monthly report: November 2026"])
+        body = a[0]["body"]
+        self.assertIn("November: 2/3 (67%) directional calls right", body)
+        self.assertIn("NY 67% of 3 vs backtest", body)
+        self.assertIn("Next checkpoint: NY live record judged in 12 more graded calls.", body)
+        self.assertIn("in-sample", body)
+
+
 class SessionReplayPath(TempDB):
     def test_graded_call_keeps_its_path(self):
         d = dt.date(2020, 1, 2)

@@ -9,8 +9,10 @@ import org.junit.Test;
 public class WidgetDataTest {
 
     private static JSONObject call(String kind, String lean, String start, String end) throws Exception {
-        return new JSONObject().put("kind", kind).put("lean", lean).put("start", start).put("end", end)
+        JSONObject o = new JSONObject().put("kind", kind).put("lean", lean).put("start", start).put("end", end)
                 .put("result", "").put("hit", 0.59).put("half", 40.5);
+        if (!kind.equals("sunday")) o.put("lo", 3634.1).put("hi", 3715.1);    // the Sunday gap has no range
+        return o;
     }
 
     private static JSONArray week() throws Exception {
@@ -49,8 +51,12 @@ public class WidgetDataTest {
         JSONArray w = week();
         JSONObject asia = w.getJSONObject(2);
         assertEquals("Backtest 59% (in-sample) · range ±41", WidgetData.detail(asia));
-        assertEquals("live · until 02:00 ET", WidgetData.status(asia, at("2026-11-29T20:00:00-05:00")));
-        assertEquals("starts 18:00 ET", WidgetData.status(asia, at("2026-11-29T17:40:00-05:00")));
+        assertEquals("live · 6h 0m left", WidgetData.status(asia, at("2026-11-29T20:00:00-05:00")));
+        assertEquals("live · 59m left", WidgetData.status(asia, at("2026-11-30T01:00:30-05:00")));
+        assertEquals("starts in 20m", WidgetData.status(asia, at("2026-11-29T17:40:00-05:00")));
+        assertEquals("starts 18:00 ET", WidgetData.status(asia, at("2026-11-28T17:40:00-05:00")));     // more than 12 h away
+        assertEquals("Range 3,634–3,715 · ends 02:00 ET", WidgetData.range(asia));
+        assertEquals("Ends 19:00 ET", WidgetData.range(w.getJSONObject(3)));                           // Sunday gap: no range
         assertEquals("No clear lean · range ±41", WidgetData.detail(w.getJSONObject(3)));
         assertEquals("NY ▼  ·  Overnight ▲  ·  Sunday –", WidgetData.others(w, 2));
     }

@@ -260,6 +260,11 @@ def data_health(snap: dict) -> dict:
             out["failed"].append(k)
         elif st == "stale":
             out["stale"].append(f"{k} ({age} h)")
+    # Bars dropped as impossible by data.clean_bars (duplicates, zero prices, high below low...)
+    out["cleaned"] = [f"{t} {iv}: {r.get('duplicates', 0)} duplicate, {r.get('invalid', 0)} invalid"
+                      + (", out of order" if r.get("out_of_order") else "")
+                      for (t, iv), r in data.BAR_ISSUES.items()
+                      if r.get("duplicates") or r.get("invalid") or r.get("out_of_order")]
     return out
 
 
@@ -508,6 +513,40 @@ def checkpoint_alerts():
                         f"Live coverage {round(rl['rate'] * 100)}% over {rl['n']} sessions (target 70%).")
 
 
+def monthly_report(now: dt.datetime):
+    """On the 1st (from 09:30 ET): the past month, the live record so far, research progress and the next
+    checkpoints, in one notification."""
+    if now.day != 1 or now.time() < dt.time(9, 30):
+        return
+    last = now.date() - dt.timedelta(days=1)
+    first = last.replace(day=1)
+    m = store.week_summary(first, last)                    # works for any date range
+    short = {"ny": "NY", "overnight": "Overnight", "asia": "Asia", "sunday": "Sunday"}
+    pc = lambda w, n: f"{w}/{n} ({round(w / n * 100)}%)" if n else "0"
+    lines = []
+    if m and m["n"]:
+        lines.append(f"{first:%B}: {pc(m['win'], m['n'])} directional calls right · "
+                     + " · ".join(f"{short[k]} {w}/{n}" for k, (w, n) in m["per"].items())
+                     + (f" · {m['flat']} flat" if m["flat"] else ""))
+        if m["range_n"]:
+            lines.append(f"Range held {m['range_inside']} of {m['range_n']} sessions (target about 70%).")
+    else:
+        lines.append(f"{first:%B}: no graded directional calls.")
+    tested = store.live_vs_tested(engine.MODEL_STATS)
+    lines.append("So far: " + " · ".join(
+        f"{short[k]} {round(s['hit'] * 100)}% of {s['n']} vs backtest {round((s['tested'] or 0) * 100)}%"
+        if s["n"] else f"{short[k]} 0 calls" for k, s in tested.items()))
+    r = store.research_status()
+    lines.append(f"Research: walls {r['walls']['collected']}/{r['walls']['needed']} touches · "
+                 f"news {min(r['news']['collected'], r['news']['needed'])}/{r['news']['needed']} · "
+                 f"data days {min(r['red_folder']['collected'], r['red_folder']['needed'])}/{r['red_folder']['needed']}")
+    nxt = sorted((15 - s["n"], short[k]) for k, s in tested.items() if s["n"] < 15)
+    if nxt:
+        lines.append(f"Next checkpoint: {nxt[0][1]} live record judged in {nxt[0][0]} more graded calls.")
+    lines.append("Backtest rates are in-sample; small samples are mostly noise.")
+    store.add_alert(f"monthly:{first:%Y-%m}", "report", f"Monthly report: {first:%B %Y}", "\n".join(lines))
+
+
 def weekly_recap(now: dt.datetime):
     """Sunday from 09:30 ET: one alert summing up the past week's graded calls (Sunday to Saturday)."""
     if now.weekday() != 6 or now.time() < dt.time(9, 30):
@@ -554,7 +593,8 @@ def tick():
         log(f"graded {n} call(s)")
     health_alerts()
     weekly_recap(now)
-    for name, fn in (("range check", lambda: range_alerts(now)), ("levels check", lambda: levels_alert(now)),
+    for name, fn in (("monthly report", lambda: monthly_report(now)),
+                     ("range check", lambda: range_alerts(now)), ("levels check", lambda: levels_alert(now)),
                      ("release check", lambda: release_alerts(now)), ("wall check", lambda: touch_alerts(now)),
                      ("checkpoints", checkpoint_alerts)):
         try:

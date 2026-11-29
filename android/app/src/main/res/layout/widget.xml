@@ -41,7 +41,7 @@
         android:layout_marginTop="2dp"
         android:text="—"
         android:textColor="#A2A6AE"
-        android:textSize="30sp"
+        android:textSize="26sp"
         android:textStyle="bold"
         android:maxLines="1" />
 
@@ -55,10 +55,19 @@
         android:ellipsize="end" />
 
     <TextView
+        android:id="@+id/w_range"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:textColor="#E3B341"
+        android:textSize="12sp"
+        android:maxLines="1"
+        android:ellipsize="end" />
+
+    <TextView
         android:id="@+id/w_others"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="6dp"
+        android:layout_marginTop="3dp"
         android:textColor="#9A9AA3"
         android:textSize="12sp"
         android:maxLines="1"

@@ -69,6 +69,7 @@ public class Widget extends AppWidgetProvider {
             v.setTextViewText(R.id.w_lean, "—");
             v.setTextColor(R.id.w_lean, 0xFFA2A6AE);
             v.setTextViewText(R.id.w_detail, "Open the app once and unlock it");
+            v.setTextViewText(R.id.w_range, "");
             v.setTextViewText(R.id.w_others, "");
             v.setTextViewText(R.id.w_updated, "");
             return v;
@@ -80,6 +81,7 @@ public class Widget extends AppWidgetProvider {
         v.setTextViewText(R.id.w_lean, lean.toUpperCase(Locale.US));
         v.setTextColor(R.id.w_lean, WidgetData.color(lean));
         v.setTextViewText(R.id.w_detail, WidgetData.detail(c));
+        v.setTextViewText(R.id.w_range, WidgetData.range(c));
         v.setTextViewText(R.id.w_others, WidgetData.others(calls, i));
         String t = WidgetData.hhmm(dataNow);
         v.setTextViewText(R.id.w_updated, t.isEmpty() ? "" : "data " + t + " ET");
