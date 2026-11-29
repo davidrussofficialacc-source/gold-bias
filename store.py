@@ -104,9 +104,27 @@ def latest(kind: str) -> dict | None:
 def history(limit: int = 40) -> list[dict]:
     with _conn() as c:
         rows = c.execute("""SELECT id, kind, day, created, start, "end", lean, score, confidence,
-                            ref_price, end_price, move, result FROM calls ORDER BY start DESC LIMIT ?""",
+                            ref_price, end_price, move, result, payload FROM calls ORDER BY start DESC LIMIT ?""",
                          (limit,)).fetchall()
-    return [dict(r) for r in rows]
+    out = []
+    for r in rows:
+        d = dict(r)
+        rng = json.loads(d.pop("payload")).get("range")
+        d["range"] = {k: rng.get(k) for k in ("half", "lo", "hi", "inside", "moved")} if rng else None
+        out.append(d)
+    return out
+
+
+def range_stats() -> dict:
+    """Live: how often sessions closed inside their expected range, per call type (target ~70%)."""
+    out = {}
+    with _conn() as c:
+        rows = [_row(r) for r in c.execute("SELECT kind, payload FROM calls WHERE result IS NOT NULL")]
+    for kind in ("ny", "overnight", "asia", "all"):
+        hits = [r["payload"]["range"]["inside"] for r in rows
+                if (kind == "all" or r["kind"] == kind) and "inside" in (r["payload"].get("range") or {})]
+        out[kind] = {"inside": sum(hits), "n": len(hits), "rate": round(sum(hits) / len(hits), 3) if hits else None}
+    return out
 
 
 def stats() -> dict:
@@ -155,9 +173,18 @@ def grade_pending() -> int:
             result = "win" if (move > 0) == (lean == "bullish") else "loss"
         _set(r["id"], ref[0], fin[0], move, result)
         graded += 1
+        p = json.loads(r["payload"])
+        rng, size = p.get("range"), ""
+        if rng:
+            # The range is about size: did the session close within ±half of where it started?
+            rng["inside"] = abs(fin[0] - ref[0]) <= rng["half"]
+            rng["moved"] = round(fin[0] - ref[0], 1)
+            update_payload(r["id"], p)
+            size = (f" Stayed inside the expected range (±{rng['half']:.0f})." if rng["inside"] else
+                    f" Moved {abs(rng['moved']):.0f} points, beyond the expected ±{rng['half']:.0f}.")
         add_alert(f"result:{r['id']}", "result",
                   f"{LABELS.get(r['kind'], r['kind'])} call: {result.upper()} {move * 100:+.2f}%",
-                  f"Called {lean} for {r['day']}. Gold {ref[0]:,.1f} → {fin[0]:,.1f}.")
+                  f"Called {lean} for {r['day']}. Gold {ref[0]:,.1f} → {fin[0]:,.1f}.{size}")
     return graded
 
 

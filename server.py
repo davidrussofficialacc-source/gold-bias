@@ -26,6 +26,7 @@ from fastapi.staticfiles import StaticFiles
 import ai  # noqa: E402
 import data  # noqa: E402
 import engine  # noqa: E402
+import ranges  # noqa: E402
 import store  # noqa: E402
 from data import ET, now_et  # noqa: E402
 
@@ -189,6 +190,9 @@ def make_call(kind: str, day: dt.date, replace: bool = False) -> dict:
             combined["gap_points"] = round(gap, 1)
             extra += (f"\nTypical gap size for a weekend like this (median in testing): about {gap:.0f} points. "
                       f"The direction comes from the gold tokens' weekend move.")
+        rng = ranges.session_range(kind, snap.get("gold", {}).get("last"), engine.MODEL_STATS)
+        if rng:
+            extra += "\n" + ranges.describe(rng)
         writeup = ai.write_call(kind, combined, votes, levels, news, evs, extra, use_ai=AI_INLINE)
         # Recorded with every call so the untestable inputs can be tested once enough calls are graded.
         research = {"news_score": news.get("news_score"), "news_source": news.get("source"),
@@ -198,7 +202,7 @@ def make_call(kind: str, day: dt.date, replace: bool = False) -> dict:
                     "atm_iv": (levels or {}).get("atm_iv"), "expected_move": (levels or {}).get("expected_move")}
         payload = {"combined": combined, "votes": votes, "writeup": writeup, "levels": levels,
                    "events": evs, "news_themes": news.get("themes"), "news_source": news.get("source"),
-                   "gold_at_call": snap.get("gold", {}).get("last"), "research": research}
+                   "gold_at_call": snap.get("gold", {}).get("last"), "research": research, "range": rng}
         if writeup["source"] == "template" and not AI_INLINE:
             payload.update(writeup_pending=True, writeup_extra=extra)
         store.save(kind, day, start, end, combined, payload, replace=replace)
@@ -240,8 +244,10 @@ def call_alert(c: dict):
     body = (f"{round(t['hit'] * 100)}% right in testing" if t else
             "No clear lean" if comb["lean"] == "neutral" else "Not backtested")
     hm = lambda iso: dt.datetime.fromisoformat(iso).strftime("%H:%M")
+    rng = c["payload"].get("range")
+    size = f" · range ±{rng['half']:.0f} ({rng['lo']:,.0f}–{rng['hi']:,.0f})" if rng else ""
     store.add_alert(f"call:{c['id']}", "call", f"{store.LABELS.get(c['kind'], c['kind'])} call: {comb['lean'].upper()}",
-                    f"{body} · {hm(c['start'])} to {hm(c['end'])} ET")
+                    f"{body} · {hm(c['start'])} to {hm(c['end'])} ET{size}")
 
 
 def ensure(kind: str, day: dt.date, due: dt.datetime | None = None):
@@ -379,6 +385,7 @@ def state():
         "model": engine.MODEL_STATS,
         "live_vs_tested": store.live_vs_tested(engine.MODEL_STATS),
         "research": store.research_status(),
+        "ranges_live": store.range_stats(),
         "alerts": store.alerts(),
         "ai": ai.status(),
         "log": log_lines[-12:],

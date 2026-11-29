@@ -142,6 +142,18 @@
     transition: width 1s var(--ease); }
   .progress-l { display: flex; justify-content: space-between; font-size: 11px; color: var(--dim); position: relative; }
   .meta { text-align: center; font-size: 11.5px; color: var(--dim); margin-top: 14px; position: relative; }
+  .rng { max-width: 420px; margin: 16px auto 0; position: relative; }
+  .rng-h { display: flex; align-items: baseline; gap: 8px; font-size: 12px; color: var(--muted); }
+  .rng-h b { color: var(--text); font-size: 14px; }
+  .rng-h .rng-s { margin-left: auto; font-size: 11.5px; }
+  .rng-s.in { color: var(--bull); } .rng-s.out { color: var(--amber); }
+  .rng-t { height: 8px; border-radius: 8px; background: rgba(255,255,255,.05); margin: 8px 0 4px; position: relative; }
+  .rng-t > u { position: absolute; top: 0; bottom: 0; border-radius: 8px; background: rgba(227,179,65,.22); border: 1px solid rgba(227,179,65,.45); }
+  .rng-t > s { position: absolute; top: -3px; bottom: -3px; width: 1px; background: var(--muted); opacity: .7; }
+  .rng-t > i { position: absolute; top: 50%; width: 12px; height: 12px; margin: -6px 0 0 -6px; border-radius: 50%;
+    background: var(--gold); border: 2px solid var(--bg); box-shadow: 0 0 0 1px var(--gold); transition: left 1s var(--ease); }
+  .rng-l { position: relative; height: 14px; font-size: 11px; color: var(--dim); }
+  .rng-l > span { position: absolute; transform: translateX(-50%); white-space: nowrap; }
 
   /* ---- drivers ---- */
   .summary { font-size: 14.5px; line-height: 1.65; margin: 0 0 12px; color: #dcd9d2; }
@@ -567,6 +579,7 @@ function renderHero() {
     if (now >= s0 && now < e0) extra += `<div class="progress"><i data-pg="${c.start}|${c.end}" style="width:${(now - s0) / (e0 - s0) * 100}%"></i></div>
       <div class="progress-l"><span>${hmET(c.start)} ET</span><span>${hmET(c.end)} ET</span></div>`;
     const gap = comb.gap_points ? ` · gap ≈ ${comb.gap_points} pts` : "";
+    extra += rangeHTML(c);
     extra += `<div class="meta">${dayD(c.day)} · made ${tET(c.created)} · gold ${fmt(c.payload.gold_at_call)}${gap}</div>`;
   }
   $("hero").innerHTML = `<div class="hero-top"><span class="k">${LABEL[k]}</span><span class="status ${st.cls}">${st.text}</span></div>
@@ -577,6 +590,25 @@ function renderHero() {
     ${testedHTML(comb)}
     <p class="headline">${headline}</p>${extra}`;
   swing(Math.max(-1, Math.min(1, comb.score)) * 90);
+}
+// Expected range (ranges.py): how far gold is likely to move this session, with where it is now / where it ended.
+function rangeHTML(c) {
+  const r = c.payload.range;
+  if (!r) return "";
+  const center = c.ref_price || r.center, lo = center - r.half, hi = center + r.half;
+  const graded = r.inside != null && c.end_price;
+  const live = S.markets && S.markets.gold ? S.markets.gold.last : null;
+  const started = Date.now() >= new Date(c.start);
+  const px = graded ? c.end_price : started ? live : null;
+  const a = lo - r.half * .6, b = hi + r.half * .6, P = v => Math.max(1, Math.min(99, (v - a) / (b - a) * 100));
+  const status = graded ? (r.inside ? `<span class="rng-s in">✓ stayed inside · ${sgn(r.moved, 0)}</span>`
+                                    : `<span class="rng-s out">moved ${sgn(r.moved, 0)} · beyond the range</span>`)
+    : px != null ? `<span class="rng-s ${Math.abs(px - center) <= r.half ? "in" : "out"}">now ${sgn(px - center, 0)} from ${fmt(center, 0)}</span>` : "";
+  const cov = r.tested_coverage ? Math.round(r.tested_coverage * 100) : 70;
+  return `<div class="rng" title="Sized from gold's volatility index (GVZ ${r.gvz}). In testing, ${cov}% of sessions closed inside a range like this. It's about size, not direction.">
+    <div class="rng-h"><span>Expected range</span><b class="num">±${fmt(r.half, 0)}</b>${status}</div>
+    <div class="rng-t"><u style="left:${P(lo)}%;width:${P(hi) - P(lo)}%"></u><s style="left:${P(center)}%"></s>${px != null ? `<i style="left:${P(px)}%"></i>` : ""}</div>
+    <div class="rng-l num"><span style="left:${P(lo)}%">${fmt(lo, 0)}</span><span style="left:${P(hi)}%">${fmt(hi, 0)}</span></div></div>`;
 }
 // How often calls like this one were right when the model was tested (model_stats.json via engine.rate).
 function testedHTML(comb) {
@@ -735,7 +767,8 @@ function renderHistory() {
     : "Results fill in here as each session ends and gets graded.";
   $("hist").innerHTML = S.history.map(h => `<div class="hrow">
       <div><div class="a">${SHORT[h.kind]} · <span class="${h.lean}">${h.lean}</span> <span class="muted" style="font-weight:400">${sgn(h.score)}</span></div>
-        <div class="b">${dayD(h.day)}${h.ref_price ? ` · ${fmt(h.ref_price)} → ${fmt(h.end_price)}` : ""}</div></div>${resultTag(h)}</div>`).join("")
+        <div class="b">${dayD(h.day)}${h.ref_price ? ` · ${fmt(h.ref_price)} → ${fmt(h.end_price)}` : ""}${h.range && h.range.inside != null
+          ? ` · ${h.range.inside ? "in range" : "beyond range"} ±${fmt(h.range.half, 0)}` : ""}</div></div>${resultTag(h)}</div>`).join("")
     || `<p class="empty">No calls logged yet.</p>`;
   $("log").textContent = S.log.join("\n");
   renderAccuracy(); renderLiveVsTested(); renderResearch(); renderAlerts();
@@ -753,8 +786,19 @@ function renderLiveVsTested() {
       <div class="big">${p(s.hit)}</div>${prog}
       <div class="sub2">Live ${p(s.hit)}${s.n ? ` ±${p(s.ci95)}` : ""} over ${s.n} calls · tested ${p(s.tested)}${s.last20.n ? ` · last ${s.last20.n}: ${p(s.last20.hit)}` : ""}</div>
       ${s.strong.n || s.weak.n ? `<div class="sub2">Strong ${p(s.strong.hit)} (${s.strong.n}) · weak ${p(s.weak.hit)} (${s.weak.n})</div>` : ""}</div>`;
-  }).join("") + `<div class="sub2 muted" style="font-size:12px">"Below test" means live accuracy is clearly worse than the backtest
+  }).join("") + rangeLiveHTML() + `<div class="sub2 muted" style="font-size:12px">"Below test" means live accuracy is clearly worse than the backtest
     (even allowing for luck). You'll get an alert if that happens, and the models are re-tested automatically every month.</div>`;
+}
+function rangeLiveHTML() {
+  const R = S.ranges_live, T = (S.model && S.model.ranges) || {};
+  if (!R) return "";
+  const p = x => x == null ? "—" : Math.round(x * 100) + "%";
+  const parts = ["overnight", "asia", "ny"].filter(k => R[k] && R[k].n).map(k => `${SHORT[k]} ${p(R[k].rate)} (${R[k].n})`);
+  const tested = ["overnight", "asia", "ny"].filter(k => T[k]).map(k => `${SHORT[k]} ${p(T[k].coverage)}`).join(" · ");
+  return `<div class="accrow"><div class="t">Expected range</div><div class="big">${p(R.all.rate)}</div>
+    <div class="accbar"><i style="width:${(R.all.rate || 0) * 100}%"></i><u style="left:70%" title="target 70%"></u></div>
+    <div class="sub2">${R.all.n ? `Closed inside the range ${R.all.inside} of ${R.all.n} sessions${parts.length ? " · " + parts.join(" · ") : ""}`
+      : "Graded from the next finished session"} · target 70%${tested ? ` · tested ${tested}` : ""}</div></div>`;
 }
 function renderResearch() {
   const R = S.research;

@@ -12,6 +12,7 @@ B and C compare the original hand-set weights with the app's current weights (en
 
   D. The app's current NY / overnight / Asia / Sunday models, strong vs weak calls -> model_stats.json (shown in the app).
   E. Sunday reopen gap: ~15 years of weekends (daily proxy) plus the exact graded window (2 years hourly).
+  F. Expected range per session (ranges.py): walk-forward coverage, written to model_stats.json.
 
 Not testable here: the news vote (no free headline history) and the options pin (no options history).
 Results are saved to data/backtest.json.
@@ -325,7 +326,25 @@ def sunday_section(daily: pd.DataFrame) -> dict:
                                                          / (L["gap"].abs() >= FLAT).sum()), 4)}}
 
 
-def model_stats(V2, r2, V3, r3, sunday=None, asia=None):
+def ranges_section() -> dict:
+    """F. Expected range per session (ranges.py): walk-forward coverage over ~2 years of hourly gold, each
+    session judged with k fitted only on the 60 sessions before it. Target: 70% close inside."""
+    import ranges
+    h = _hourly_et("GC=F")
+    g = yf.Ticker("^GVZ").history(start=str((h.index[0] - pd.Timedelta(days=10)).date()), interval="1d")["Close"].dropna()
+    g.index = pd.to_datetime(g.index.date)
+    out = {}
+    print(f"\nF. EXPECTED RANGE (target {ranges.TARGET:.0%} of sessions close inside, k from the last {ranges.WINDOW})")
+    for kind in ranges.HOURS:
+        z = ranges.session_moves(h, g, kind)["z"]
+        wf = ranges.walk_forward(z)
+        out[kind] = {**wf, "k_now": round(ranges.fit_k(z), 3), "target": ranges.TARGET, "window": ranges.WINDOW}
+        print(f"  {kind:<10} coverage {pct(wf['coverage'])} over {wf['n']} sessions "
+              f"(halves {pct(wf['halves'][0])} / {pct(wf['halves'][1])}), k now {out[kind]['k_now']:.2f}")
+    return out
+
+
+def model_stats(V2, r2, V3, r3, sunday=None, asia=None, ranges=None):
     """Score the app's current NY and overnight weights (engine.PROFILES) on each half of the hourly data
     and overall, split into strong (|score| >= engine.STRONG) and weak calls. Writes model_stats.json,
     which the app shows next to every call. Untestable votes (news, live session move) are left out."""
@@ -334,6 +353,8 @@ def model_stats(V2, r2, V3, r3, sunday=None, asia=None):
            "method": "Fixed weights scored on each half of ~2 years of hourly gold separately; the model was "
                      "chosen because it beat 'always bullish' in both halves. News is not included (no history).",
            "strong_threshold": engine.STRONG, "models": {}}
+    if ranges:
+        out["ranges"] = ranges
     print("\nD. THE APP'S CURRENT MODELS (engine.PROFILES)")
     runs = ([("ny", V2, r2), ("overnight", V3, r3)] + ([("asia",) + asia] if asia else [])
             + ([("sunday", sunday["V"], sunday["r"])] if sunday else []))
@@ -463,7 +484,7 @@ def main():
 
     s4, r4 = overnight_dataset(daily, hours=8, min_bars=5)          # Asia: 18:00 -> 02:00 ET
     V4 = vote_matrix(s4).loc[r4.index]
-    model_stats(V2, r2, V3, r3, sunday_section(daily), (V4, r4))
+    model_stats(V2, r2, V3, r3, sunday_section(daily), (V4, r4), ranges_section())
 
     OUT.parent.mkdir(exist_ok=True)
     OUT.write_text(json.dumps({"results": res, "fitted_weights": fit_w, "current_weights": CURRENT,
