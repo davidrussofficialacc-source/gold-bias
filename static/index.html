@@ -416,12 +416,13 @@ function etDate(y, m, d, h, mi) {          // New York wall time -> Date
   const guess = Date.UTC(y, m - 1, d, h, mi), p = etParts(new Date(guess));
   return new Date(guess + (guess - Date.UTC(p.y, p.m - 1, p.d, p.h, p.mi)));
 }
-// Calls are made at 07:45 ET (NY, Mon-Fri), 17:30 ET (overnight, Sun-Thu) and 10:00 ET (Sunday gap).
+// Calls are made at 07:45 ET (NY, Mon-Fri), 17:30 ET (overnight, Sun-Thu) and for the Sunday gap a 10:00 ET
+// preview plus the final call at 17:15 ET, when the gold tokens have priced most of the weekend.
 function nextCall() {
   const now = new Date(), slots = [];
   for (let i = 0; i < 8; i++) {
     const p = etParts(new Date(now.getTime() + i * 864e5)), wd = p.wd;
-    if (wd === "Sun") slots.push(["sunday", etDate(p.y, p.m, p.d, 10, 0)]);
+    if (wd === "Sun") slots.push(["sunday", etDate(p.y, p.m, p.d, 10, 0)], ["sunday", etDate(p.y, p.m, p.d, 17, 15)]);
     if (["Mon", "Tue", "Wed", "Thu", "Fri"].includes(wd)) slots.push(["ny", etDate(p.y, p.m, p.d, 7, 45)]);
     if (["Sun", "Mon", "Tue", "Wed", "Thu"].includes(wd)) slots.push(["overnight", etDate(p.y, p.m, p.d, 17, 30)]);
   }

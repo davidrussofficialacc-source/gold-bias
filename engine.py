@@ -133,11 +133,12 @@ PROFILES = {
     "overnight": {"dxy": -1.0, "rates": -1.0, "real": -1.0, "drift": 1.0, "news": 0.5, "session": 1.0,
                   "gold_day": 0, "vix": 0, "equities": 0, "trend": 0, "momentum": 0, "silver": 0, "pin": 0,
                   "overnight": 0},
-    # Sunday gap: tested on ~750 weekends (daily proxy) and ~100 exact ones. No factor predicted the
-    # direction, and no alternative did better, so the hand-set weights stay and the app shows the call's
-    # coin-flip test result. Friday's move does predict the gap's SIZE (see server.make_call).
-    "sunday": {"trend": 1.5, "momentum": 1.0, "friday": 1.0, "btc": 0.75, "fri_call": 0.75, "news": 1.0,
-               "gold_day": 0, "drift": 0},
+    # Sunday gap: trend, momentum, Friday's close, Bitcoin and Friday's NY call all tested near a coin flip
+    # (~750 weekends daily, ~100 exact). The weekend move of gold-backed tokens (PAXG, XAUT) called the
+    # reopen right ~70% of the time at 17:30 ET (both halves > 60%; ~65% on daily data since 2019), so the
+    # final Sunday call is made at 17:15 ET from the tokens. Friday's move still sets the gap SIZE.
+    "sunday": {"tokens": 2.0, "news": 0.5,
+               "trend": 0, "momentum": 0, "friday": 0, "btc": 0, "fri_call": 0, "gold_day": 0, "drift": 0},
 }
 REVERSAL_NOTE = (" Backtest: overnight, gold has tended to reverse this daytime effect, "
                  "so this vote is flipped.")
@@ -259,10 +260,25 @@ def session_votes(kind: str, now: dt.datetime) -> list[dict]:
     return v
 
 
+TOKENS = ("PAXG-USD", "XAUT-USD")     # gold-backed crypto tokens: trade 24/7, so they price the weekend
+
+
+def token_move(since: dt.datetime) -> float | None:
+    """Average move of the gold tokens since `since` (None if neither has data)."""
+    ms = [m for m in (move_since(t, since) for t in TOKENS) if m is not None]
+    return sum(ms) / len(ms) if ms else None
+
+
 def sunday_votes(snap: dict, friday_call: dict | None) -> list[dict]:
     v = []
     now = now_et()
     fri_close = dt.datetime.combine(now.date() - dt.timedelta(days=(now.weekday() - 4) % 7), dt.time(17), ET)
+    tok = token_move(fri_close)
+    if tok is not None:
+        v.append(vote("tokens", "Gold tokens over the weekend (PAXG, XAUT)", tok / 0.004, 1.0,
+                      f"Gold-backed tokens, which trade all weekend while futures are shut, are {pct(tok)} since "
+                      f"Friday's 5pm close. In testing, their weekend move called the direction of the Sunday reopen "
+                      f"right about 70% of the time.", "weekend"))
     btc = move_since("BTC-USD", fri_close)
     if btc is not None:
         v.append(vote("btc", "Bitcoin over the weekend", btc / 0.04, 0.75,

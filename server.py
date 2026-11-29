@@ -226,8 +226,9 @@ def tick():
         prev = d - dt.timedelta(days=1)
         if prev.weekday() in (6, 0, 1, 2, 3):
             ensure("overnight", prev, at(prev, 17, 30))
+    # Sunday gap: a 10:00 preview, remade at 17:15 when the gold tokens have priced most of the weekend.
     if wd == 6 and dt.time(10) <= t < dt.time(18):
-        ensure("sunday", d, at(d, 10, 0))
+        ensure("sunday", d, at(d, 17, 15))
     n = store.grade_pending()
     if n:
         log(f"graded {n} call(s)")

@@ -1,7 +1,8 @@
 // Gold Bias exact-time trigger (Cloudflare Worker, free plan).
 // Cloudflare's cron fires on time; GitHub's own schedule can run 5-20 minutes late. Every quarter hour
 // this asks GitHub to start the gold-bias workflow now (workflow_dispatch starts within seconds), so
-// the NY call is made at 07:45 ET, the overnight call at 17:30 ET and the Sunday gap call at 10:00 ET.
+// the NY call is made at 07:45 ET, the overnight call at 17:30 ET and the Sunday gap call at 10:00 ET
+// (preview) and 17:15 ET (final, from the gold tokens' weekend move).
 //
 // Secret GH_TOKEN: a fine-grained GitHub token with "Actions: Read and write" on the gold-bias repo only.
 

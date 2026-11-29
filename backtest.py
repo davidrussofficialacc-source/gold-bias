@@ -229,7 +229,18 @@ def bucket(s: pd.Series, r: pd.Series, lo: float, hi: float) -> dict:
 
 # ---------------------------------------------------------------- E: Sunday reopen gap
 
-SUNDAY_KEYS = ("trend", "momentum", "friday", "btc")
+SUNDAY_KEYS = ("trend", "momentum", "friday", "btc", "tokens")
+
+
+def _hourly_et(ticker: str) -> pd.DataFrame:
+    h = yf.Ticker(ticker).history(period="730d", interval="1h", auto_adjust=False).dropna(subset=["Close"])
+    h.index = h.index.tz_convert(ET)
+    return h
+
+
+def _last_before(h: pd.DataFrame, ts) -> float | None:
+    x = h[h.index < ts]
+    return float(x["Close"].iloc[-1]) if len(x) and ts - x.index[-1] < pd.Timedelta(hours=3) else None
 
 
 def sunday_datasets(daily: pd.DataFrame):
@@ -244,6 +255,11 @@ def sunday_datasets(daily: pd.DataFrame):
     g = g[~g.index.duplicated(keep="last")]
     btc = yf.Ticker("BTC-USD").history(start="2014-01-01", interval="1d", auto_adjust=False)["Close"]
     btc.index = pd.to_datetime(btc.index.date)
+    tokd = []
+    for t in engine.TOKENS:
+        s = yf.Ticker(t).history(start="2019-09-01", interval="1d", auto_adjust=False)["Close"]
+        s.index = pd.to_datetime(s.index.date)
+        tokd.append(s)
     rows, days = [], list(g.index)
     for i, d in enumerate(days[:-1]):
         m = days[i + 1]
@@ -252,34 +268,52 @@ def sunday_datasets(daily: pd.DataFrame):
         s, sat = snaps[d], d + pd.Timedelta(days=1)
         b = float(btc.loc[sat] / btc.loc[d] - 1) if (d in btc.index and sat in btc.index) else None
         vs = {v["key"]: v["value"] for v in engine.macro_votes(s, {}) if v["key"] in ("trend", "momentum")}
+        # daily token proxy: Friday -> Saturday (UTC days), so nothing after the Sunday reopen leaks in
+        tm = [float(t.loc[sat] / t.loc[d] - 1) for t in tokd if d in t.index and sat in t.index]
         rows.append({"date": d, "gap": float(g.loc[m, "Open"]) / float(g.loc[d, "Close"]) - 1, **vs,
                      "friday": engine.clamp(s["gold"]["chg1"] / 0.012),
-                     "btc": engine.clamp(b / 0.04) if b is not None else 0.0})
+                     "btc": engine.clamp(b / 0.04) if b is not None else 0.0,
+                     "tokens": engine.clamp(float(np.mean(tm)) / 0.004) if tm else np.nan})
     L = pd.DataFrame(rows).set_index("date")
-    h = yf.Ticker("GC=F").history(period="730d", interval="1h", auto_adjust=False).dropna(subset=["Close"])
-    h.index = h.index.tz_convert(ET)
-    exact = {}
+    # exact window, with the token move measured the way the app does: Fri 17:00 -> Sun 17:15 ET
+    h = _hourly_et("GC=F")
+    toks = [_hourly_et(t) for t in engine.TOKENS]
+    exact, X = {}, []
     for d in L.index:
         fri = pd.Timestamp(d.date(), tz=ET)
-        a = h[(h.index >= fri) & (h.index < fri + pd.Timedelta(hours=17))]
-        sun = fri + pd.Timedelta(days=2)
+        f17, sun = fri + pd.Timedelta(hours=17), fri + pd.Timedelta(days=2)
+        g0 = _last_before(h, f17)
         z = h[(h.index >= sun + pd.Timedelta(hours=18)) & (h.index < sun + pd.Timedelta(hours=19))]
-        if len(a) and len(z):
-            exact[d] = float(z["Close"].iloc[-1]) / float(a["Close"].iloc[-1]) - 1
-    return L, pd.Series(exact, dtype=float)
+        if g0 is None or not len(z):
+            continue
+        exact[d] = float(z["Close"].iloc[-1]) / g0 - 1
+        mv = []
+        for th in toks:
+            a, b2 = _last_before(th, f17), _last_before(th, sun + pd.Timedelta(hours=17, minutes=15))
+            if a and b2:
+                mv.append(b2 / a - 1)
+        X.append(dict(L.loc[d].drop("gap"), date=d, tokens=engine.clamp(float(np.mean(mv)) / 0.004) if mv else np.nan))
+    X = pd.DataFrame(X).set_index("date")
+    return L, pd.Series(exact, dtype=float), X
 
 
 def sunday_section(daily: pd.DataFrame) -> dict:
-    L, E = sunday_datasets(daily)
+    L, E, X = sunday_datasets(daily)
     w = {k: v for k, v in engine.PROFILES["sunday"].items() if k in SUNDAY_KEYS and v}
     print(f"\nE. SUNDAY GAP  long proxy {L.index[0].date()} → {L.index[-1].date()} ({len(L)} weekends), "
           f"exact window {E.index[0].date()} → {E.index[-1].date()} ({len(E)} weekends)")
-    for title, V, r in (("long proxy (Fri close → Sun reopen)", L, L["gap"]), ("exact (Fri 17:00 → Sun 19:00)", L.loc[E.index], E)):
+    LT = L[L["tokens"].notna()]
+    XT = X[X["tokens"].notna()]
+    for title, V, r in (("long proxy (Fri close → Sun reopen)", L.fillna({"tokens": 0.0}), L["gap"]),
+                        ("long proxy, weekends with token data", LT, LT["gap"]),
+                        ("exact (Fri 17:00 → Sun 19:00)", XT, E.loc[XT.index])):
         fs = factor_stats(V[list(SUNDAY_KEYS)], r)
-        print(f"  {title}: " + "  ".join(f"{k} IC {fs[k]['ic']:+.3f} (t {fs[k]['t']:+.1f})" for k in SUNDAY_KEYS))
-    V = L.loc[E.index]
+        print(f"  {title} ({len(r)}): " + "  ".join(f"{k} IC {fs[k]['ic']:+.3f} (t {fs[k]['t']:+.1f})" for k in SUNDAY_KEYS))
+    V = XT
+    E = E.loc[XT.index]
     s, a, big = score(V, w), E.abs(), V["friday"].abs() >= 0.5      # |Friday move| >= 0.6%
-    sl = score(L, w)
+    sl = score(LT, w)
+    L = LT
     gap = {"quiet_friday_pct": round(float(a[~big].median()) * 100, 3), "big_friday_pct": round(float(a[big].median()) * 100, 3),
            "n": int(len(a)), "big_friday_threshold_pct": 0.6}
     print(f"  gap size (median |move|): after a quiet Friday {gap['quiet_friday_pct']:.2f}%, after a big Friday "
@@ -314,8 +348,9 @@ def model_stats(V2, r2, V3, r3, sunday=None):
                                          round(float(((r.iloc[h:] > 0) & mv.iloc[h:]).sum() / mv.iloc[h:].sum()), 4)]}
         if kind == "sunday":
             res.update(gap_size=sunday["gap_size"], proxy_long=sunday["proxy_long"],
-                       note="Small sample (about 100 weekends). No factor predicted the gap's direction in "
-                            "testing, so treat Sunday calls as close to a coin flip.")
+                       note="Made at 17:15 ET from the weekend move of gold-backed tokens (PAXG, XAUT), which trade "
+                            "while futures are shut. Small sample (about 100 weekends); the 10:00 preview is less "
+                            "reliable because less of the weekend is priced in.")
         out["models"][kind] = res
         print(f"  {kind:<10} all {pct(res['all']['hit'])} (n={res['all']['n']})  strong {pct(res['strong']['hit'])} "
               f"(n={res['strong']['n']})  weak {pct(res['weak']['hit'])} (n={res['weak']['n']})  "

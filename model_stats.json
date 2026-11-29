@@ -86,61 +86,58 @@
   },
   "sunday": {
    "weights": {
-    "trend": 1.5,
-    "momentum": 1.0,
-    "friday": 1.0,
-    "btc": 0.75
+    "tokens": 2.0
    },
-   "sessions": 104,
+   "sessions": 83,
    "always_bullish": 0.5,
    "all": {
-    "hit": 0.5352,
-    "n": 71,
-    "ci95": 0.1163
+    "hit": 0.7049,
+    "n": 61,
+    "ci95": 0.1255
    },
    "strong": {
-    "hit": 0.5312,
-    "n": 32,
-    "ci95": 0.1732
+    "hit": 0.6842,
+    "n": 38,
+    "ci95": 0.159
    },
    "weak": {
-    "hit": 0.5385,
-    "n": 39,
-    "ci95": 0.1569
+    "hit": 0.7391,
+    "n": 23,
+    "ci95": 0.2043
    },
    "halves": [
     {
-     "hit": 0.4194,
-     "n": 31,
-     "ci95": 0.176
+     "hit": 0.5926,
+     "n": 27,
+     "ci95": 0.1886
     },
     {
-     "hit": 0.625,
-     "n": 40,
-     "ci95": 0.155
+     "hit": 0.7941,
+     "n": 34,
+     "ci95": 0.1681
     }
    ],
    "halves_always_bullish": [
-    0.5143,
-    0.4894
+    0.5938,
+    0.4211
    ],
    "gap_size": {
-    "quiet_friday_pct": 0.217,
-    "big_friday_pct": 0.347,
-    "n": 104,
+    "quiet_friday_pct": 0.233,
+    "big_friday_pct": 0.443,
+    "n": 83,
     "big_friday_threshold_pct": 0.6
    },
    "proxy_long": {
-    "weekends": 755,
-    "from": "2010-03-26",
+    "weekends": 325,
+    "from": "2019-09-27",
     "all": {
-     "hit": 0.5201,
-     "n": 473,
-     "ci95": 0.0451
+     "hit": 0.6758,
+     "n": 182,
+     "ci95": 0.0726
     },
-    "always_bullish": 0.6044
+    "always_bullish": 0.6272
    },
-   "note": "Small sample (about 100 weekends). No factor predicted the gap's direction in testing, so treat Sunday calls as close to a coin flip."
+   "note": "Made at 17:15 ET from the weekend move of gold-backed tokens (PAXG, XAUT), which trade while futures are shut. Small sample (about 100 weekends); the 10:00 preview is less reliable because less of the weekend is priced in."
   }
  }
 }
