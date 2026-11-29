@@ -25,7 +25,8 @@ def main():
     ap.add_argument("--task", default="auto", choices=["auto", "ny", "overnight", "sunday", "news"])
     ap.add_argument("--prev", default="site", help="folder holding the last published site (may be missing)")
     ap.add_argument("--out", default="publish", help="folder to write the new site into")
-    ap.add_argument("--repo", default="", help="owner/name, for the Run-on-GitHub buttons")
+    ap.add_argument("--repo", default="", help="owner/name, for the Run-on-GitHub fallback")
+    ap.add_argument("--run-url", default="", help="Cloudflare trigger /run URL for the in-app Run buttons")
     a = ap.parse_args()
 
     import ai
@@ -82,7 +83,8 @@ def main():
     shutil.rmtree(out, ignore_errors=True)
     (out / "static").mkdir(parents=True)
     page = (ROOT / "static" / "index.html").read_text(encoding="utf-8")
-    flag = f"<script>window.GB_STATIC=true;window.GB_REPO={json.dumps(a.repo)};</script>"
+    flag = (f"<script>window.GB_STATIC=true;window.GB_REPO={json.dumps(a.repo)};"
+            f"window.GB_RUN_URL={json.dumps(a.run_url)};</script>")
     (out / "index.html").write_text(page.replace("<!--GB_STATIC-->", flag), encoding="utf-8")
     shutil.copy(ROOT / "static" / "manifest.webmanifest", out / "manifest.webmanifest")
     shutil.copy(ROOT / "static" / "sw.js", out / "sw.js")

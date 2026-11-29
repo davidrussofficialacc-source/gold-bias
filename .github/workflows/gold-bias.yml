@@ -47,7 +47,10 @@ jobs:
         run: printf 'GEMINI_API_KEY=%s\nAPP_PASSWORD=%s\n' "$GEMINI_API_KEY" "$APP_PASSWORD" > .env
 
       - name: Make calls, grade, publish
-        run: python cloud_run.py --task "${{ inputs.task || 'auto' }}" --prev site --out publish --repo "${{ github.repository }}"
+        run: >-
+          python cloud_run.py --task "${{ inputs.task || 'auto' }}" --prev site --out publish
+          --repo "${{ github.repository }}"
+          --run-url "https://gold-bias-trigger.davidrussofficialacc.workers.dev/run"
 
       - name: Push the site (one commit, replaced each run)
         run: |
