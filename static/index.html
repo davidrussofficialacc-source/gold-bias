@@ -650,11 +650,27 @@ function renderCalls() {
     return `<button class="chip-call ${sel === k ? "sel" : ""}" data-k="${k}">
       <div class="k">${SHORT[k]}</div>
       <div class="v ${lean || "neutral"}">${lean ? `<i></i>${lean.toUpperCase()}` : "—"}</div>
-      <div class="s">${esc(s)}</div></button>`;
+      <div class="s">${esc(s)}</div></button>` + (k === "asia" ? londonChip() : "");     // London right after Asia
   }).join("");
   document.querySelectorAll(".chip-call").forEach(el => el.onclick = () => {
-    sel = el.dataset.k; localStorage.setItem("sel", sel); renderCalls(); renderHero(); renderDetail();
+    const toLondon = el.dataset.k === "london";
+    sel = toLondon ? "overnight" : el.dataset.k; localStorage.setItem("sel", sel); renderCalls(); renderHero(); renderDetail();
+    if (toLondon) setTimeout(() => { const b = document.querySelector(".blondon"); if (b) b.scrollIntoView({behavior: "smooth", block: "center"}); }, 60);
   });
+}
+// London tile: no call (none of the tested methods beat always-bullish), just where it stands. Tapping it opens the
+// overnight brief at its London row.
+function londonChip() {
+  const c = S.calls.overnight || S.calls.asia, L = c && londonInfo(c);
+  if (!L) return "";
+  const now = Date.now();
+  const mv = L.move != null ? pct(L.move) : null;
+  const s = now < L.a ? "starts in " + dur(L.a - now)
+    : now < L.b ? (mv ? `live · ${mv}` : `live · ${dur(L.b - now)} left`) : (mv ? `ended · ${mv}` : "ended");
+  return `<button class="chip-call" data-k="london" title="London 02:00–08:00 ET: no call">
+      <div class="k">London</div>
+      <div class="v neutral">NO CALL</div>
+      <div class="s">${esc(s)}</div></button>`;
 }
 
 function gaugeSVG(score) {
@@ -1012,13 +1028,13 @@ function londonInfo(c) {
   const status = now < a.getTime() ? `Starts ${tET(a.toISOString())}.`
     : move == null ? (now < b.getTime() ? "Under way." : "Ended.")
     : now < b.getTime() ? `So far: gold ${pct(move)} since the London open.` : `Gold moved ${pct(move)} in London.`;
-  return {when: span(a.toISOString(), b.toISOString()), move, status,
+  return {when: span(a.toISOString(), b.toISOString()), move, status, a: a.getTime(), b: b.getTime(),
           text: `No call. None of the 9 ways tested beat simply saying "bullish": gold rose in about ${Math.round(LONDON_UP * 100)}% of London sessions over 2 years (in-sample).`};
 }
 function londonHTML(c) {
   const L = londonInfo(c);
   if (!L) return "";
-  return `<div class="bconv" style="margin-top:10px"><b>London · ${esc(L.when)}</b>
+  return `<div class="bconv blondon" style="margin-top:10px"><b>London · ${esc(L.when)}</b>
     <span>${esc(L.text)} <b${L.move == null ? "" : ` style="color:${L.move >= 0 ? "var(--bull)" : "var(--bear)"}"`}>${esc(L.status)}</b></span></div>`;
 }
 function renderBrief(c) {

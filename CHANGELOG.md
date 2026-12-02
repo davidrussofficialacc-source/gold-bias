@@ -3,6 +3,7 @@
 ## 2026-12-02 — Last good walls, error ageing, your time zone, terms explained, backup gold price
 
 - **London in the brief (no call).** The overnight and Asia briefs now have a London row: 02:00–08:00 ET (in your time too), "no call", and the base rate. None of the 9 tested London methods beat always-bullish; gold rose in about 56% of London sessions over 2 years (in-sample). The row also shows how gold has moved since the London open, from the app's own chart data. The overnight notification gets one line saying the same. No London lean is given, because there's no tested way to make one.
+- **London tile** on the Today tab, after Asia. It reads "NO CALL" and shows "starts in 7h", "live · +0.56%" or "ended · +0.31%". Tapping it opens the overnight brief at its London row.
 - **Header clock** shows one time zone even in "Both" mode, so it doesn't run into the price on a phone.
 - **Phone notifications in your time (`usertime.py`).** The app saves your time zone into your encrypted notes (`__settings__`) when you open it, and again when you change Record → Display. Cloud-written texts then say e.g. "08:00–17:00 ET (21:00–06:00 GMT+8)":
   - call briefs (session window, data releases inside it, preview remake time);
