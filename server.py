@@ -1004,8 +1004,22 @@ def pine_script(lv: dict, now: dt.datetime, rng: tuple[str, dict] | None = None,
         'inNY = not na(time(timeframe.period, "0800-1700:1234567", "America/New_York"))',
         'inON = not na(time(timeframe.period, "1800-0800:1234567", "America/New_York"))',
         'inAsia = not na(time(timeframe.period, "1800-0200:1234567", "America/New_York"))',
+        # London (02:00-08:00) is the second half of the overnight session. Shown for orientation only: the app
+        # makes no London call (9 candidates tested, none beat always-bullish in both halves; research/CANDIDATES.md).
+        'inLon = not na(time(timeframe.period, "0200-0800:1234567", "America/New_York"))',
         "bgcolor(canSess and inNY ? color.new(color.blue, 93) : canSess and inAsia ? color.new(color.purple, 93) : "
-        "canSess and inON ? color.new(color.gray, 94) : na, editable=false)",
+        "canSess and inLon ? color.new(color.green, 94) : na, editable=false)",
+        "// London's opening price, for orientation (no London call, so no flat zone).",
+        "var line lLn = na",
+        "if canSess",
+        "    if inLon and not inLon[1]",
+        "        lLn := line.new(bar_index, open, bar_index, open, color=color.new(color.green, 30), width=1, "
+        "style=line.style_dotted)",
+        '        label.new(bar_index, open, "London open " + str.tostring(open, "#.0") + " · no call", '
+        "style=label.style_label_lower_left, color=color.new(color.black, 100), textcolor=color.new(color.green, 20), "
+        "size=size.tiny)",
+        "    else if inLon and not na(lLn)",
+        "        line.set_x2(lLn, bar_index)",
         "// Each session's opening price (what the app grades calls from) and the +-0.1% flat zone around it:",
         "// a directional call that ends inside the zone counts as flat, neither right nor wrong.",
         "var line sLn = na",

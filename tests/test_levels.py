@@ -135,6 +135,8 @@ class PineScript(unittest.TestCase):
         self.assertIn('"0800-1700:1234567", "America/New_York"', s)     # NY as in sessions.py
         self.assertIn('"1800-0800:1234567", "America/New_York"', s)     # overnight
         self.assertIn('"1800-0200:1234567", "America/New_York"', s)     # Asia
+        self.assertIn('"0200-0800:1234567", "America/New_York"', s)     # London, shown for orientation only
+        self.assertIn('"London open " + str.tostring(open, "#.0") + " · no call"', s)
         self.assertIn("open * 1.001", s)                                # flat band = grading rule v1
         self.assertEqual(server.store.GRADING["flat_band"], 0.001)
 

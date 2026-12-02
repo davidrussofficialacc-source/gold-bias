@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-02 — London on the TradingView chart
+
+- **London session (02:00–08:00 ET) on the chart:** green shading, plus a dotted line at London's opening price labelled "no call". This is for orientation only. The app makes no London call: all 9 London candidates failed the research (none beat always-bullish in both halves; `research/CANDIDATES.md`). The grey "rest of overnight" shading is now this green London shading.
+
 ## 2026-11-30 — TradingView script: spot charts, sessions, calls
 
 - **Works on spot gold (XAUUSD) and any gold contract.** The levels are gold futures prices. The script now measures the chart's own price at the moment the levels were made (on 15-minute bars, whatever the chart's timeframe) and shifts every level by the gap, e.g. about −$20 on XAUUSD. Inputs → Chart can turn this Off or set a Manual shift. A chart that isn't gold shows a warning instead of misplaced lines.
