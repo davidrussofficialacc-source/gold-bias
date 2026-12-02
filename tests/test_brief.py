@@ -35,7 +35,7 @@ class BriefNotification(unittest.TestCase):
         self.assertIn("Range ±41 (3,634–3,715)", lines)
         self.assertIn("For: Overnight move, Trend", lines)
         self.assertIn("Against: News and headlines", lines)
-        self.assertIn("Data: CPI m/m 08:30", lines)                    # high-impact only
+        self.assertIn("Data: CPI m/m 08:30 ET", lines)                 # high-impact only
         self.assertNotIn("Crude", body)
 
     def test_sunday_evening_says_no_edge(self):

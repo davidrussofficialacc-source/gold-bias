@@ -7,6 +7,8 @@ from __future__ import annotations
 
 import datetime as dt
 
+import usertime
+
 LABELS = {"ny": "New York", "overnight": "Overnight", "asia": "Asia", "sunday": "Sunday gap"}
 ARROW = {"bullish": "↗", "bearish": "↘", "neutral": "→"}
 
@@ -37,10 +39,10 @@ def notification(c: dict, model_stats: dict) -> tuple[str, str]:
     p, comb = c["payload"], c["payload"]["combined"]
     lean = comb["lean"]
     label, record = conviction(comb, model_stats)
-    hm = lambda iso: dt.datetime.fromisoformat(iso).strftime("%H:%M")
+    iso = dt.datetime.fromisoformat
     title = f"{LABELS.get(c['kind'], c['kind'])}: {lean.upper()} {ARROW[lean]} · {label}"
 
-    when = ("Fri 17:00 → Sun 19:00 ET" if c["kind"] == "sunday" else f"{hm(c['start'])}–{hm(c['end'])} ET")
+    when = usertime.span(iso(c["start"]), iso(c["end"]), "%a %H:%M" if c["kind"] == "sunday" else "%H:%M")
     lines = [f"{record} · {when}"]
     rng = p.get("range")
     if rng:
@@ -56,7 +58,7 @@ def notification(c: dict, model_stats: dict) -> tuple[str, str]:
         lines.append("Against: " + (", ".join(con) if con else "nothing in the model"))
     events = [e for e in p.get("events") or [] if e.get("impact") == "High"]
     if events:
-        lines.append("Data: " + "; ".join(f"{e['title']} {e['time'][11:16]}" for e in events[:3]))
+        lines.append("Data: " + "; ".join(f"{e['title']} {usertime.at(iso(e['time']))}" for e in events[:3]))
     if p.get("session_note"):
         lines.append("📅 " + p["session_note"])
     q = p.get("inputs") or {}
@@ -64,7 +66,7 @@ def notification(c: dict, model_stats: dict) -> tuple[str, str]:
         lines.append(f"⚠ Incomplete data: {q.get('text')}")
     m = p.get("meta") or {}
     if m.get("official") is False:
-        lines.append(f"Preview: remade at {hm(m['due'])} ET")
+        lines.append(f"Preview: remade at {usertime.at(iso(m['due']))}")
     elif m.get("delayed"):
         lines.append("Delayed: made after the session started")
     return title, "\n".join(lines)

@@ -35,6 +35,7 @@ import ranges  # noqa: E402
 import sessions  # noqa: E402
 import store  # noqa: E402
 import trading_calendar  # noqa: E402
+import usertime  # noqa: E402
 from data import ET, now_et  # noqa: E402
 
 ROOT = Path(__file__).parent
@@ -389,7 +390,7 @@ def range_alerts(now: dt.datetime):
     store.add_alert(
         f"break:{c['id']}", "break",
         f"{store.LABELS.get(c['kind'], c['kind'])}: gold broke {'above' if move > 0 else 'below'} the range",
-        f"Gold {px:,.1f}, {move:+.0f} since {ref[1].astimezone(ET):%H:%M} ET (range ±{rng['half']:.0f}: "
+        f"Gold {px:,.1f}, {move:+.0f} since {usertime.at(ref[1])} (range ±{rng['half']:.0f}: "
         f"{lo:,.0f}–{hi:,.0f}). In testing, after a break like this gold finished the session outside the range "
         f"about 2 in 3 times, but whether it kept going further was a coin flip.")
 
@@ -431,7 +432,7 @@ def holiday_alerts(now: dt.datetime):
         nxt = next((c for c in upcoming_calls(dt.datetime.combine(day, dt.time(0), ET), 1)), None)
         store.add_alert(f"holiday:{day.isoformat()}", "holiday", f"Gold market closed {day:%a %b} {day.day} ({name})",
                         f"No New York call that day and no overnight/Asia call the evening before."
-                        + (f" Next call: {store.LABELS[nxt['kind']]} {dt.datetime.fromisoformat(nxt['due']):%a %H:%M} ET."
+                        + (f" Next call: {store.LABELS[nxt['kind']]} {usertime.at(dt.datetime.fromisoformat(nxt['due']), '%a %H:%M')}."
                            if nxt else ""))
 
 
@@ -450,6 +451,8 @@ def levels_alert(now: dt.datetime, lv: dict | None = None):
         return
     cur = {k: lv.get(k) for k in LEVEL_KEYS if lv.get(k)}
     last = json.loads(LEVELS_FILE.read_text()) if LEVELS_FILE.exists() else None
+    if last and any(abs(v / lv["gc_spot"] - 1) > 0.15 for v in last.values() if v):
+        last = None              # the saved walls were junk (2026-12-02: 6312 with gold at 3655): start again quietly
     if not last:
         LEVELS_FILE.parent.mkdir(exist_ok=True)
         LEVELS_FILE.write_text(json.dumps(cur))
@@ -475,7 +478,7 @@ def release_alerts(now: dt.datetime, events: list[dict] | None = None):
                 + (", range widened for it." if (live["payload"].get("range") or {}).get("widened_for") else ".")) if live else ""
         fx = " · ".join(x for x in (f"forecast {e['forecast']}" if e.get("forecast") else "",
                                     f"previous {e['previous']}" if e.get("previous") else "") if x)
-        store.add_alert(f"release:{e['title']}:{e['time']}", "release", f"{e['title']} at {t:%H:%M} ET",
+        store.add_alert(f"release:{e['title']}:{e['time']}", "release", f"{e['title']} at {usertime.at(t)}",
                         (fx + "." if fx else "") + " Moves on data days have been about 45% bigger." + call)
 
 
@@ -629,6 +632,10 @@ def weekly_recap(now: dt.datetime):
 
 
 def tick():
+    try:
+        usertime.configure(user_notes())        # your time zone, for times written into notifications
+    except Exception:
+        pass
     now = now_et()
     wd, t, d = now.weekday(), now.time(), now.date()
     due, has = engine.due_time, sessions.has_session         # has_session knows weekends and exchange holidays

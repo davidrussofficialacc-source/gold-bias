@@ -2,6 +2,15 @@
 
 ## 2026-12-02 — Last good walls, error ageing, your time zone, terms explained, backup gold price
 
+- **Phone notifications in your time (`usertime.py`).** The app saves your time zone into your encrypted notes (`__settings__`) when you open it, and again when you change Record → Display. Cloud-written texts then say e.g. "08:00–17:00 ET (21:00–06:00 GMT+8)":
+  - call briefs (session window, data releases inside it, preview remake time);
+  - data-release heads-ups;
+  - range breaks;
+  - holiday notices.
+
+  With Display set to "My time", they show only your time. Zones are written as GMT offsets, because abbreviations are ambiguous (Manila's is "PST").
+- **Safer note saving:** a save now stops if the latest notes can't be read first. Before, a failed read could upload an empty set over your notes.
+- **"Levels changed" after junk walls:** if the walls saved for that alert are far from the price (this morning's 6,312), the next good set is recorded quietly instead of producing a confusing "6,312 → 3,720" alert.
 - **Last good options walls are kept.** Open interest only updates after each US close, so walls built during the latest US session are as current as any. When Yahoo blanks the options data (as it did before the open today), the app carries the latest good set forward, labelled "from Tue 3:30 PM", if it was built during or after that session. The NY call at 07:35 ET (before the open) therefore no longer loses its walls for the forward test. Saved in `data/levels_good.json` (kept between cloud runs).
 - **Old errors stop looking current.** When the same step works again (e.g. an Asia call after "asia run" failed), the last problem is marked resolved. System status then shows it greyed as "fixed since", with its age. The stale-data banner only quotes unresolved problems.
 - **Your time zone.** Record tab → Display: show times in New York time, your own time (e.g. GMT+8) or both. Tapping the clock at the top also switches. This covers call, session, brief, note, alert and status times, plus chart axes. Remembered on this device only. Sessions themselves are unchanged (New York time).

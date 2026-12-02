@@ -854,19 +854,19 @@ async function encryptBlob(obj, pw) {
   const ct = new Uint8Array(await crypto.subtle.encrypt({name: "AES-GCM", iv}, key, te.encode(JSON.stringify(obj))));
   return JSON.stringify({v: 1, kdf: "pbkdf2-sha256", rounds: 600000, salt: b64enc(salt), iv: b64enc(iv), ct: b64enc(ct)});
 }
-async function loadNotes(force) {
+async function loadNotes(force, strict) {
   if (NOTES && !force) return NOTES;
-  try {
-    if (!STATIC) NOTES = await (await fetch("/api/notes")).json();
-    else if (!notesUrl()) NOTES = {};
-    else {
-      const r = await fetch(notesUrl(), {cache: "no-store"});
-      if (r.status === 404) NOTES = {};
-      else if (!r.ok) throw new Error(r.status);
-      else NOTES = await decryptBlob(await r.text(), localStorage.getItem("gb_pw"));
-    }
-  } catch { NOTES = NOTES || {}; }
+  if (strict) return NOTES = await fetchNotes();     // saving: a failed read must stop the save, never upload {}
+  try { NOTES = await fetchNotes(); } catch { NOTES = NOTES || {}; }
   return NOTES;
+}
+async function fetchNotes() {
+  if (!STATIC) { const r = await fetch("/api/notes"); if (!r.ok) throw new Error(r.status); return r.json(); }
+  if (!notesUrl()) return {};
+  const r = await fetch(notesUrl(), {cache: "no-store"});
+  if (r.status === 404) return {};
+  if (!r.ok) throw new Error(r.status);
+  return decryptBlob(await r.text(), localStorage.getItem("gb_pw"));
 }
 const TAGS = {followed: "Followed", skipped: "Skipped", against: "Went against"};
 async function saveNote(key, text, tag) {
@@ -877,7 +877,7 @@ async function saveNote(key, text, tag) {
 }
 // Re-read the latest copy, apply one change, encrypt, sign and upload (so another device's edits survive).
 async function updateNotes(change) {
-  const notes = JSON.parse(JSON.stringify(await loadNotes(true)));
+  const notes = JSON.parse(JSON.stringify(await loadNotes(true, true)));
   change(notes);
   if (!STATIC) {
     const r = await fetch("/api/notes", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(notes)});
@@ -1483,7 +1483,7 @@ async function load() {
     if (s === S && !firstPaint) return;      // nothing new published
     S = s;
     renderHeader(); renderCalls(); renderHero(); renderNext(); renderDetail(); renderLevels(); renderEvents(); renderNews(); renderHistory(); tick();
-    if (firstPaint) { document.querySelectorAll(".view .card").forEach((c, i) => { c.classList.add("enter"); c.style.animationDelay = (i % 4) * 70 + "ms"; }); firstPaint = false; }
+    if (firstPaint) { document.querySelectorAll(".view .card").forEach((c, i) => { c.classList.add("enter"); c.style.animationDelay = (i % 4) * 70 + "ms"; }); firstPaint = false; syncTzSetting(); }
   } catch (e) { toast("Could not load data: " + e.message); }
   finally { btn.classList.remove("spin"); }
 }
@@ -1565,10 +1565,21 @@ function paintTz() {
 paintTz();
 $("tzseg").onclick = ev => { const b = ev.target.closest("[data-tz]"); if (b) setTz(b.dataset.tz); };
 $("clock").onclick = () => setTz(TZ_OPTS[(TZ_OPTS.findIndex(o => o[0] === TZM) + 1) % TZ_OPTS.length][0]);
+// Phone notifications are written by the cloud, so it needs your time zone: kept in your encrypted notes
+// (__settings__), saved only when it changes. Notifications then show New York time plus yours.
+async function syncTzSetting() {
+  if (STATIC && (!notesUrl() || !localStorage.getItem("gb_pw"))) return;
+  try {
+    const s = (await loadNotes(true, true)).__settings__ || {};
+    if (s.tz === LOCAL_TZ && s.tz_mode === TZM) return;
+    await updateNotes(n => { n.__settings__ = Object.assign({}, n.__settings__, {tz: LOCAL_TZ, tz_mode: TZM}); });
+  } catch {}
+}
 function setTz(mode) {
   TZM = mode;
   try { localStorage.setItem("tzMode", TZM); } catch {}
   paintTz();
+  syncTzSetting();
   toast(TZM === "local" ? `Times in your time (${LZ})` : TZM === "both" ? `Times in New York and your time (${LZ})` : "Times in New York time (ET)");
   if (!S) return;
   for (const f of [renderHeader, renderCalls, renderHero, renderNext, renderDetail, renderLevels, renderEvents, renderNews,

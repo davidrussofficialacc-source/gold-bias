@@ -92,6 +92,8 @@ def main():
         notes_backup, what = usernotes.sync(usernotes.notes_url(a.state_url), prev_notes, pw)
         server.USER_NOTES = usernotes.decrypt(notes_backup, pw)
         server.PIPE["notes"] = {"status": what, "at": started.isoformat()}
+        import usertime
+        usertime.configure(server.USER_NOTES)           # manual runs don't go through tick()
 
     # 2. work
     server.AI_INLINE = a.phase == "all"
