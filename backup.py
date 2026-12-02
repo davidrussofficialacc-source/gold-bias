@@ -108,7 +108,8 @@ def crosscheck(yahoo: pd.DataFrame | None, now: dt.datetime, hours: float = 2.0)
     ages = {}
     for name, df in (("yahoo", yahoo), ("backup", tok)):
         if df is not None and len(df):
-            ages[name] = round((now - (df.index[-1].to_pydatetime() + dt.timedelta(minutes=15))).total_seconds() / 60)
+            # minutes since the last bar ended (0 while that bar is still forming)
+            ages[name] = max(0, round((now - (df.index[-1].to_pydatetime() + dt.timedelta(minutes=15))).total_seconds() / 60))
     out.update(yahoo_age_min=ages.get("yahoo"), backup_age_min=ages.get("backup"))
     trading = gold_trading(now)
     if trading and ages.get("backup", 999) <= 30 and ages.get("yahoo", 999) > LATE_MIN:
