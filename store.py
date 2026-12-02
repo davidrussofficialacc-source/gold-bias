@@ -9,6 +9,7 @@ from contextlib import contextmanager
 from pathlib import Path
 
 import levels_test
+from backup import session_check as backup_check
 from data import ET, bar_count, now_et, price_at, session_bars
 
 THIN_SESSION = 0.7     # fewer than 70% of the expected 15-minute bars: holiday, early close or data gap
@@ -389,6 +390,14 @@ def grade_pending() -> int:
                       "ref_price": ref[0], "ref_time": ref[1].isoformat(), "end_price": fin[0],
                       "end_time": fin[1].isoformat(), "move": move, "result": result,
                       "delayed": (p.get("meta") or {}).get("delayed", created > start and r["kind"] != "sunday")}
+        if r["kind"] != "sunday":
+            # Cross-check against a second source (backup.py): recorded next to the grade, never changes it.
+            try:
+                chk = backup_check(ref[1], end, move, lean, outcome)
+            except Exception:
+                chk = None
+            if chk:
+                p["grade"]["backup"] = chk
         bars = session_bars("GC=F", ref[1], end) if r["kind"] != "sunday" else None
         if bars is not None and len(bars):
             # Session replay for the brief: the 15-minute closes from the reference price to the end.

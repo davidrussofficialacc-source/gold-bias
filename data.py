@@ -2,10 +2,12 @@
 from __future__ import annotations
 
 import datetime as dt
+import json
 import math
 import threading
 import time
 from email.utils import parsedate_to_datetime
+from pathlib import Path
 from zoneinfo import ZoneInfo
 
 import feedparser
@@ -413,9 +415,47 @@ def gold_levels() -> dict:
             "expiries": exps,
         }
     try:
-        return cached("levels", 900, build)
+        lv = cached("levels", 900, build)
     except Exception as e:
-        return {"error": str(e)[:200]}
+        lv = {"error": str(e)[:200]}
+    return _levels_fallback(lv, now_et())
+
+
+LEVELS_GOOD = Path(__file__).resolve().parent / "data" / "levels_good.json"
+
+
+def last_us_close(now: dt.datetime) -> dt.datetime:
+    """The latest weekday 16:00 ET at or before `now` (when GLD open interest was last settled)."""
+    t = now.replace(hour=16, minute=0, second=0, microsecond=0)
+    if t > now:
+        t -= dt.timedelta(days=1)
+    while t.weekday() >= 5:
+        t -= dt.timedelta(days=1)
+    return t
+
+
+def _levels_fallback(lv: dict, now: dt.datetime) -> dict:
+    """Open interest is settled once a day after the US close, so levels built during the latest US session are
+    as current as any. Save each good set; when Yahoo blanks the data (as it often does before the US open),
+    carry the latest good set forward, labelled, if it was built during or after that session (from 09:00 ET)."""
+    if not lv.get("error"):
+        try:
+            LEVELS_GOOD.parent.mkdir(exist_ok=True)
+            LEVELS_GOOD.write_text(json.dumps({"saved_at": now.isoformat(), "levels": lv}))
+        except OSError:
+            pass
+        return lv
+    try:
+        saved = json.loads(LEVELS_GOOD.read_text())
+        at = dt.datetime.fromisoformat(saved["saved_at"])
+    except (OSError, ValueError, KeyError):
+        return lv
+    if at < last_us_close(now) - dt.timedelta(hours=7):
+        return lv                                     # older than the latest US session: too old to use
+    out = dict(saved["levels"], carried_from=saved["saved_at"], carried_reason=lv["error"])
+    if lv.get("gc_spot"):
+        out["gc_spot"] = lv["gc_spot"]               # walls are kept; the gold price is today's
+    return out
 
 
 # ---------------------------------------------------------------- calendar

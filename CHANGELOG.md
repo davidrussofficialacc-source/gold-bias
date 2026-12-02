@@ -1,5 +1,17 @@
 # Changelog
 
+## 2026-12-02 — Last good walls, error ageing, your time zone, terms explained, backup gold price
+
+- **Last good options walls are kept.** Open interest only updates after each US close, so walls built during the latest US session are as current as any. When Yahoo blanks the options data (as it did before the open today), the app carries the latest good set forward, labelled "from Tue 3:30 PM", if it was built during or after that session. The NY call at 07:35 ET (before the open) therefore no longer loses its walls for the forward test. Saved in `data/levels_good.json` (kept between cloud runs).
+- **Old errors stop looking current.** When the same step works again (e.g. an Asia call after "asia run" failed), the last problem is marked resolved. System status then shows it greyed as "fixed since", with its age. The stale-data banner only quotes unresolved problems.
+- **Your time zone.** Record tab → Display: show times in New York time, your own time (e.g. GMT+8) or both. Tapping the clock at the top also switches. This covers call, session, brief, note, alert and status times, plus chart axes. Remembered on this device only. Sessions themselves are unchanged (New York time).
+- **Terms explained.** The first mention of each term in a card is dotted; tap it for a plain explanation (overnight, Asia, London, flat, in-sample, always bullish, conviction, preview, expected range, walls, gamma flip, max pain, GVZ, checkpoint, frozen…). The full list is at the bottom of the Record tab.
+- **Backup gold price (`backup.py`).** The PAXG gold token from Coinbase, falling back to Kraken and then Bitstamp (free, no key). It is a cross-check only: calls and grading still use Yahoo's gold futures, so model v1 and grading rule v1 are unchanged.
+  - Each run compares the two over the last 2 hours. It warns (once a day) if Yahoo is late while gold trades, or if the moves differ by more than 0.3 points.
+  - Each graded session also records the token's move. A brief shows "Check this grade" if the token gives a different result.
+  - The result shows in System status.
+- **Tests:** `tests/test_backup.py` (8), plus tests for the walls fallback and for levels with no open interest. 121 Python tests in total.
+
 ## 2026-12-02 — London on the TradingView chart
 
 - **Fix: junk options levels.** Before the US open on 2026-12-02, Yahoo showed zero open interest on every near GLD strike. The app still built "walls" from a few odd far-away rows (both walls 6301 with gold at 3655; max pain 2985). Now levels are skipped unless at least 10 strikes within 10% of the price have open interest, and each wall must be on its own side of the price. When they're skipped, the Levels tab says why, and the TradingView script still comes with sessions, calls and the tested range, plus a note to copy again after the US open. No calls were affected: the model gives the options vote zero weight. The walls already recorded for the forward test (30 Nov, 1 Dec) were checked and are sensible.

@@ -51,6 +51,13 @@ Done 2026-11-30:
 - export to a spreadsheet;
 - your own price alerts.
 
+Done 2026-12-02:
+- last good options walls kept when Yahoo blanks the data;
+- resolved errors shown as history;
+- your time zone;
+- terms explained;
+- backup gold price cross-check (PAXG token).
+
 ## Later / only if a checkpoint says so
 
 - **v2 models:** only through the model-change policy, and only at the 100-call review or a specific checkpoint above.

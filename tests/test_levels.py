@@ -72,6 +72,14 @@ class GradedNYCallRecordsTheTest(TempDB):
 
 
 class PineScript(unittest.TestCase):
+    def setUp(self):
+        import tempfile
+        self._td = tempfile.TemporaryDirectory()
+        self.tmp = self._td.name
+
+    def tearDown(self):
+        self._td.cleanup()
+
     LV = {"call_wall": 3699.4, "put_wall": 3644.2, "gamma_flip": 3565.8, "max_pain": 3633.2,
           "expected_move": 60.8, "gc_spot": 3674.6}
 
@@ -190,9 +198,10 @@ class PineScript(unittest.TestCase):
             def __init__(self, oi): self.oi, self.options = oi, ["2026-12-03", "2026-12-04"]
             def option_chain(self, e): return chain(self.oi)
         snap = {"gld": {"last": 330.6}, "gold": {"last": 3655.4}}
-        orig = (data.snapshot, data.yf.Ticker)
+        orig = (data.snapshot, data.yf.Ticker, data.LEVELS_GOOD)
         try:
             data.snapshot = lambda: snap
+            data.LEVELS_GOOD = Path(self.tmp) / "levels_good.json"    # no saved set: the blank day gives no levels
             for oi, ok in ((0, False), (500, True)):
                 data._cache.pop("levels", None)
                 data.yf.Ticker = lambda t, oi=oi: Tk(oi)
@@ -204,8 +213,26 @@ class PineScript(unittest.TestCase):
                 else:
                     self.assertEqual(lv["gc_spot"], 3655.4)
         finally:
-            data.snapshot, data.yf.Ticker = orig
+            data.snapshot, data.yf.Ticker, data.LEVELS_GOOD = orig
             data._cache.pop("levels", None)
+
+    def test_last_good_levels_carried_until_the_next_session(self):
+        orig = data.LEVELS_GOOD
+        data.LEVELS_GOOD = Path(self.tmp) / "levels_good.json"
+        t = lambda d, h, m=0: dt.datetime(2026, 12, d, h, m, tzinfo=ET)
+        good = {"call_wall": 3725.9, "put_wall": 3559.1, "gc_spot": 3640.0}
+        blank = {"error": "no open interest", "gc_spot": 3655.4}
+        try:
+            data._levels_fallback(good, t(1, 15, 30))                    # Tue 15:30: a good set is saved
+            lv = data._levels_fallback(blank, t(2, 7, 35))               # Wed 07:35, before the open: carried
+            self.assertEqual((lv["call_wall"], lv["gc_spot"]), (3725.9, 3655.4))
+            self.assertEqual(lv["carried_from"], t(1, 15, 30).isoformat())
+            self.assertIn("error", data._levels_fallback(blank, t(3, 7, 35)))   # Thu: Wednesday's session passed
+            data._levels_fallback(good, t(4, 12))                        # Fri midday
+            self.assertNotIn("error", data._levels_fallback(blank, t(7, 7, 35)))  # Mon morning: Friday's still current
+            self.assertEqual(data.last_us_close(t(7, 7, 35)), t(4, 16))
+        finally:
+            data.LEVELS_GOOD = orig
 
     def test_balanced_blocks(self):
         s = self.script(("Asia", {"hi": 1.0, "lo": 0.5}))

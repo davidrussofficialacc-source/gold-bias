@@ -25,6 +25,7 @@ from fastapi.responses import (FileResponse, HTMLResponse, JSONResponse, PlainTe
 from fastapi.staticfiles import StaticFiles
 
 import ai  # noqa: E402
+import backup  # noqa: E402
 import brief  # noqa: E402
 import data  # noqa: E402
 import engine  # noqa: E402
@@ -240,6 +241,7 @@ def make_call(kind: str, day: dt.date, replace: bool = False, trigger: str = "sc
             f"write-up by {writeup['source']}")
         if status != "rerun":
             call_alert(saved)
+        pipeline_ok(kind)
         return dict(saved, status=status)
 
 
@@ -252,6 +254,25 @@ PIPE: dict = {}
 
 def pipeline_error(where: str, err: Exception | str):
     PIPE["last_error"] = {"at": now_et().isoformat(), "where": where, "error": str(err)[:200]}
+
+
+def price_crosscheck(now: dt.datetime):
+    """Compare Yahoo's gold futures with the backup gold-token price (backup.py) and warn, at most once a day per
+    kind of problem, when Yahoo is late or the two disagree. The result shows in System status."""
+    res = backup.crosscheck(data.history("GC=F", "5d", "15m", ttl=120), now)
+    PIPE["crosscheck"] = res
+    if res["status"] in ("yahoo late", "disagree"):
+        store.add_alert(f"crosscheck:{res['status']}:{now.date().isoformat()}", "problem",
+                        "Gold price: Yahoo looks late" if res["status"] == "yahoo late"
+                        else "Gold price: sources disagree", res["note"])
+
+
+def pipeline_ok(what: str):
+    """The same kind of step worked again (e.g. an Asia call after 'asia run' failed): mark the last problem as
+    resolved, so System status stops showing an old failure as if it were current. The record itself is kept."""
+    e = PIPE.get("last_error")
+    if e and not e.get("resolved_at") and e.get("where", "").split(" ")[0] == what.split(" ")[0]:
+        e["resolved_at"] = now_et().isoformat()
 
 
 def data_health(snap: dict) -> dict:
@@ -636,9 +657,10 @@ def tick():
     for name, fn in (("monthly report", lambda: monthly_report(now)), ("price alerts", lambda: price_alerts(now)),
                      ("range check", lambda: range_alerts(now)), ("levels check", lambda: levels_alert(now)),
                      ("release check", lambda: release_alerts(now)), ("wall check", lambda: touch_alerts(now)),
-                     ("checkpoints", checkpoint_alerts)):
+                     ("checkpoints", checkpoint_alerts), ("price cross-check", lambda: price_crosscheck(now))):
         try:
             fn()
+            pipeline_ok(name)
         except Exception as e:                  # a data hiccup must never break the run
             pipeline_error(name, e)
             log(f"{name} failed: {e}")

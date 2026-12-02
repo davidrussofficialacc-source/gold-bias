@@ -62,6 +62,17 @@
   .icon { width: 38px; height: 38px; border-radius: 12px; border: 1px solid var(--line2); background: var(--panel);
     display: grid; place-items: center; cursor: pointer; flex: none; transition: transform .2s var(--ease), border-color .2s; }
   .icon:active { transform: scale(.92); }
+  .gl { border-bottom: 1px dotted currentColor; cursor: help; }
+  #glpop { position: fixed; left: 50%; bottom: 84px; transform: translateX(-50%); width: min(440px, calc(100% - 32px));
+    background: var(--panel-solid); border: 1px solid var(--line2); border-radius: 16px; padding: 14px 16px; z-index: 60;
+    box-shadow: 0 12px 40px rgba(0,0,0,.45); font-size: 14px; line-height: 1.45; }
+  #glpop h3 { margin: 0 0 6px; font-size: 15px; } #glpop button { float: right; margin: -4px -6px 0 8px; }
+  .gterm { padding: 8px 0; border-bottom: 1px solid var(--line); font-size: 13.5px; line-height: 1.45; }
+  .gterm:last-child { border-bottom: 0; } .gterm b { display: block; margin-bottom: 2px; }
+  .seg { display: flex; gap: 6px; margin-top: 4px; } .seg button { flex: 1; padding: 9px 6px; border-radius: 10px;
+    border: 1px solid var(--line2); background: var(--panel); color: var(--dim); font: 600 13px Inter, sans-serif; cursor: pointer; }
+  .seg button.on { color: var(--gold); border-color: var(--gold); }
+  #clock { cursor: pointer; }
   .icon svg { width: 18px; height: 18px; }
   .icon.spin svg { animation: spin .8s linear infinite; }
   @keyframes spin { to { transform: rotate(360deg); } }
@@ -465,6 +476,17 @@
         <h2>Recent alerts</h2>
         <div id="alerts"></div>
       </div>
+      <div class="card">
+        <h2>Display <span class="r">this device only</span></h2>
+        <div class="sub2">Show times in</div>
+        <div class="seg" id="tzseg"></div>
+        <div class="sub2 muted" style="font-size:12px">Sessions and call times are set in New York time; this only changes how they're shown.
+          Tapping the clock at the top also switches it.</div>
+      </div>
+      <div class="card" id="glosscard">
+        <h2>Terms explained <span class="r">tap any dotted word in the app</span></h2>
+        <div id="gloss"></div>
+      </div>
       <p class="disc">Personal research tool. Bias calls are a lean for the session, not trade signals or financial advice.
         Options levels come from delayed GLD options converted to GC prices, not real-time COMEX data.</p>
     </section>
@@ -498,10 +520,31 @@ const safeUrl = u => { try { const x = new URL(String(u)); return /^https?:$/.te
 const pct = (x, d = 2) => x == null ? "—" : (x >= 0 ? "+" : "") + (x * 100).toFixed(d) + "%";
 const fmt = (x, d = 1) => x == null ? "—" : Number(x).toLocaleString("en-US", {minimumFractionDigits: d, maximumFractionDigits: d});
 const sgn = (x, d = 2) => (x >= 0 ? "+" : "") + Number(x).toFixed(d);
-const tET = iso => iso ? new Date(iso).toLocaleString("en-US", {timeZone: "America/New_York", weekday: "short", hour: "numeric", minute: "2-digit"}) : "";
-const hmET = iso => new Date(iso).toLocaleString("en-US", {timeZone: "America/New_York", hour: "numeric", minute: "2-digit"});
+// ---- times: New York time (the app's clock), your own time zone, or both. The switch is in the header and is
+// remembered on this device only.
+const LOCAL_TZ = (() => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC"; } catch { return "UTC"; } })();
+const LZ = (() => { try { return new Intl.DateTimeFormat("en-US", {timeZone: LOCAL_TZ, timeZoneName: "short"}).formatToParts(new Date())
+  .find(p => p.type === "timeZoneName").value; } catch { return "your time"; } })();
+const SAME_TZ = new Date().toLocaleString("en-US", {timeZone: LOCAL_TZ}) === new Date().toLocaleString("en-US", {timeZone: "America/New_York"});
+let TZM = (() => { try { return localStorage.getItem("tzMode") || "et"; } catch { return "et"; } })();
+const WD = {weekday: "short", hour: "numeric", minute: "2-digit"}, HM = {hour: "numeric", minute: "2-digit"},
+      FULL = {weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit"};
+const inZ = (iso, o, z) => new Date(iso).toLocaleString("en-US", Object.assign({timeZone: z}, o));
+const zoneTag = () => TZM === "local" ? LZ : "ET";
+function zoned(et, me) { return TZM === "local" ? me : TZM === "both" && !SAME_TZ ? et + " · " + me : et; }
+// one moment, labelled with its zone ("Wed 7:35 AM ET", "Wed 8:35 PM GMT+8", or both)
+function when(iso, o = WD) {
+  return iso ? zoned(inZ(iso, o, "America/New_York") + " ET", inZ(iso, o, LOCAL_TZ) + " " + LZ) : "";
+}
+// a session window ("8:00 AM–5:00 PM ET")
+function span(a, b) {
+  const f = z => inZ(a, HM, z) + "–" + inZ(b, HM, z);
+  return zoned(f("America/New_York") + " ET", f(LOCAL_TZ) + " " + LZ);
+}
+const axisT = (iso, o = HM) => inZ(iso, o, TZM === "local" ? LOCAL_TZ : "America/New_York");   // chart axes: one zone
+const tET = iso => when(iso, WD), hmET = iso => when(iso, HM), fullT = iso => when(iso, FULL);
 const dayD = d => new Date(d + "T12:00:00Z").toLocaleDateString("en-US", {timeZone: "UTC", weekday: "short", month: "short", day: "numeric"});
-const LABEL = {ny: "New York session", overnight: "Overnight · Asia + London", asia: "Asia session · 18:00–02:00 ET", sunday: "Sunday reopen gap", now: "Live read"};
+const LABEL = {ny: "New York session", overnight: "Overnight · Asia + London", asia: "Asia session · first 8 hours of overnight", sunday: "Sunday reopen gap", now: "Live read"};
 const SHORT = {ny: "New York", overnight: "Overnight", asia: "Asia", sunday: "Sunday gap", now: "Live now"};
 const COLOR = {bullish: "var(--bull)", bearish: "var(--bear)", neutral: "var(--neu)"};
 const MOOD = {bullish: "rgba(52,196,139,.16)", bearish: "rgba(240,96,90,.15)", neutral: "rgba(227,179,65,.10)"};
@@ -656,7 +699,7 @@ function renderHero() {
     headline = esc(c.payload.writeup.headline);
     const now = Date.now(), s0 = new Date(c.start), e0 = new Date(c.end);
     if (now >= s0 && now < e0) extra += `<div class="progress"><i data-pg="${c.start}|${c.end}" style="width:${(now - s0) / (e0 - s0) * 100}%"></i></div>
-      <div class="progress-l"><span>${hmET(c.start)} ET</span><span>${hmET(c.end)} ET</span></div>`;
+      <div class="progress-l"><span>${hmET(c.start)}</span><span>${hmET(c.end)}</span></div>`;
     const gap = comb.gap_points ? ` · gap ≈ ${comb.gap_points} pts` : "";
     extra += rangeHTML(c);
     const m = c.payload.meta || {};
@@ -737,7 +780,11 @@ function renderNext() {
 // Everything comes from the call itself (votes, write-up, range, events, backtest record); nothing new is predicted.
 const BRIEF_TITLE = {ny: "New York session", overnight: "Overnight session", asia: "Asia session", sunday: "Sunday reopen"};
 const ARROW = {bullish: "↗", bearish: "↘", neutral: "→"};
-const fullET = iso => new Date(iso).toLocaleString("en-US", {timeZone: "America/New_York", weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit"});
+// A graded session where the backup price source gives a different result: worth a manual look (the grade stands).
+function crossFlag(b, move) {
+  if (!b || b.same_result || b.gap < 0.002 || move == null) return "";
+  return `Check this grade: gold futures (Yahoo) moved ${pct(move)}, the ${b.source} token ${pct(b.move)}`;
+}
 function briefOf(c) {
   const p = c.payload, comb = p.combined, w = p.writeup || {}, lean = comb.lean, sgnL = lean === "bullish" ? 1 : lean === "bearish" ? -1 : 0;
   const t = comb.tested, M = (S.model && S.model.models) || {}, mm = t ? M[t.model] : null;
@@ -761,7 +808,7 @@ function briefOf(c) {
   const r = p.range, m = p.meta || {};
   const why = [
     c.kind === "sunday" ? `Graded from Friday's 17:00 close to Sunday 19:00 ET, an hour after the reopen.`
-                        : `Graded ${hmET(c.start)}–${hmET(c.end)} ET, from the first price at the session start.`,
+                        : `Graded ${span(c.start, c.end)}, from the first price at the session start.`,
     r ? `Expected move ±${fmt(r.half, 0)} (${fmt(r.lo, 0)}–${fmt(r.hi, 0)})${r.widened_for ? `, widened for ${r.widened_for.join(", ")}` : ""}. That's size, not direction.` : "",
     (p.events || []).length ? `Scheduled US data inside the window: ${p.events.slice(0, 4).map(e => `${e.title} ${e.time.slice(11, 16)} (${e.impact})`).join("; ")}.` : "No major scheduled US data inside the window.",
     ...pro.slice(0, 3).map(v => `${v.name}: ${v.reason}`)].filter(Boolean);
@@ -777,19 +824,20 @@ function briefOf(c) {
   return {lean, conv, note, summary: w.summary || "", cutoff: m.created || c.created, why, against, change, outcome,
           data: q ? (q.status === "ok" ? "All inputs present and fresh." : `Incomplete data: ${q.text}.`) : "",
           flags: [p.session_note || "", m.official === false ? `Preview: remade at ${tET(m.due)}` : "",
-                  m.delayed ? "Delayed: made after the session started" : ""].filter(Boolean)};
+                  m.delayed ? "Delayed: made after the session started" : "",
+                  crossFlag((p.grade || {}).backup, (p.grade || {}).move)].filter(Boolean)};
 }
 function briefText(c) {
   const b = briefOf(c), L = [];
   L.push(`${BRIEF_TITLE[c.kind].toUpperCase()} BRIEF · GOLD (GC) · ${dayD(c.day)}`);
-  L.push(`${b.lean.toUpperCase()}: ${b.conv}`, b.note, "", b.summary, "", `Evidence cutoff: ${fullET(b.cutoff)} ET`);
+  L.push(`${b.lean.toUpperCase()}: ${b.conv}`, b.note, "", b.summary, "", `Evidence cutoff: ${fullT(b.cutoff)}`);
   if (b.outcome) L.push(b.outcome);
   if (b.flags.length) L.push(b.flags.join(" · "));
   L.push("", "Why this window:", ...b.why.map(x => "- " + x), "", "Opposing case:", ...b.against.map(x => "- " + x));
   if (b.change.length) L.push("", "What would change it:", ...b.change.map(x => "- " + x));
   if (b.data) L.push("", b.data);
   const n = NOTES && NOTES[noteKey(c)];
-  if (n) L.push("", `My notes (${fullET(n.at)} ET)${n.tag ? " · " + TAGS[n.tag] : ""}:`, n.text);
+  if (n) L.push("", `My notes (${fullT(n.at)})${n.tag ? " · " + TAGS[n.tag] : ""}:`, n.text);
   L.push("", "Bias only, not trading advice. Backtest rates are in-sample.");
   return L.join("\n");
 }
@@ -856,7 +904,7 @@ function noteHTML(c) {
     <div class="btags" id="notetags" data-tag="${esc(tag || "")}">${Object.entries(TAGS).map(([k, v]) =>
       `<button type="button" data-tag="${k}" class="${tag === k ? "on" : ""}">${v}</button>`).join("")}</div>
     <textarea id="note" data-key="${esc(noteKey(c))}" rows="3" placeholder="What did you do with this call, and why?">${esc(n ? n.text : "")}</textarea>
-    <div class="bnrow"><span id="notestat" class="bcut">${n ? "Saved " + fullET(n.at) + " ET" : ""}</span>
+    <div class="bnrow"><span id="notestat" class="bcut">${n ? "Saved " + fullT(n.at) : ""}</span>
       <button class="more" id="savenote" type="button">Save note</button></div></div>`;
 }
 
@@ -872,7 +920,7 @@ function renderPriceAlerts() {
       <input id="panote" type="text" maxlength="120" placeholder="Note (optional)"><button class="more" id="paadd" type="button">Add alert</button></div>
     ${list.length ? list.slice().reverse().map(a => `<div class="hrow"><div>
         <div class="a">${a.dir === "above" ? "↗ above" : "↘ below"} ${fmt(a.price, 1)}</div>
-        <div class="b">${hit[a.id] ? `<b style="color:var(--gold)">Reached ${tET(hit[a.id])} ET</b>` : "Waiting"} · set ${tET(a.created)}${a.note ? " · " + esc(a.note) : ""}</div></div>
+        <div class="b">${hit[a.id] ? `<b style="color:var(--gold)">Reached ${tET(hit[a.id])}</b>` : "Waiting"} · set ${tET(a.created)}${a.note ? " · " + esc(a.note) : ""}</div></div>
         <button class="more padel" type="button" data-id="${esc(a.id)}" style="width:auto;margin:0;padding:6px 12px">Remove</button></div>`).join("")
       : `<p class="empty">No alerts yet. Checked every cloud run (about every 15 minutes) against the highs and lows since you set it.</p>`}`;
   $("paadd").onclick = async () => {
@@ -938,8 +986,8 @@ function replayHTML(c) {
   svg += `<polyline points="${path.c.map((v, i) => `${X(i).toFixed(1)},${Y(v).toFixed(1)}`).join(" ")}" fill="none" stroke="${col}" stroke-width="2" stroke-linejoin="round"/>`;
   if (half) svg += `<text x="${L + 4}" y="${Y(ref + half) + 11}" fill="var(--muted)" font-size="9.5">range +${fmt(half, 0)}</text>
     <text x="${L + 4}" y="${Y(ref - half) - 4}" fill="var(--muted)" font-size="9.5">−${fmt(half, 0)}</text>`;
-  svg += `<text x="${L}" y="${H - 3}" fill="var(--dim)" font-size="9.5">${hmET(path.t0)}</text>
-    <text x="${W - R}" y="${H - 3}" fill="var(--dim)" font-size="9.5" text-anchor="end">${hmET(c.end)} ET</text>`;
+  svg += `<text x="${L}" y="${H - 3}" fill="var(--dim)" font-size="9.5">${axisT(path.t0)}</text>
+    <text x="${W - R}" y="${H - 3}" fill="var(--dim)" font-size="9.5" text-anchor="end">${axisT(c.end)} ${zoneTag()}</text>`;
   return `<div class="replay"><div class="bcut">How the session played out: gold from ${fmt(ref)} (dashed), expected range shaded</div>
     <svg viewBox="0 0 ${W} ${H}" class="num" role="img" aria-label="Session price path">${svg}</svg></div>`;
 }
@@ -950,12 +998,12 @@ function renderBrief(c) {
     <ul class="watch">${items.map(x => `<li>${esc(x)}</li>`).join("")}</ul></details>`;
   return `<div class="brief ${b.lean}">
     <div class="bk">${esc(BRIEF_TITLE[c.kind])} · Gold (GC)</div>
-    <div class="bmeta"><span>${dayD(c.day)} · ${c.kind === "sunday" ? "Fri 17:00 → Sun 19:00" : `${hmET(c.start)}–${hmET(c.end)}`} ET</span>
+    <div class="bmeta"><span>${dayD(c.day)} · ${c.kind === "sunday" ? "Fri 17:00 → Sun 19:00 ET" : span(c.start, c.end)}</span>
       <span class="status ${st.cls}">${st.text}</span></div>
     <div class="blean ${b.lean}"><span>${ARROW[b.lean]}</span>${b.lean[0].toUpperCase() + b.lean.slice(1)}</div>
     <p class="summary">${wp ? `<span class="muted">${esc(b.summary)} (AI write-up on the way…)</span>` : esc(b.summary)}</p>
     <div class="bconv"><b>${esc(b.conv)}</b><span>${esc(b.note)}</span></div>
-    <div class="bcut">Evidence cutoff ${fullET(b.cutoff)} ET${b.flags.length ? ` · <b class="amber">${esc(b.flags.join(" · "))}</b>` : ""}</div>
+    <div class="bcut">Evidence cutoff ${fullT(b.cutoff)}${b.flags.length ? ` · <b class="amber">${esc(b.flags.join(" · "))}</b>` : ""}</div>
     ${b.outcome ? `<div class="bout ${c.result}">${esc(b.outcome)}</div>` : ""}
     ${replayHTML(c)}
     ${sec(1, "Why this window", b.why, false)}${sec(2, "Opposing case", b.against, false)}${b.change.length ? sec(3, "What would change it", b.change, false) : ""}
@@ -1097,7 +1145,9 @@ function renderDetail() {
 // ---- Levels
 function renderLevels() {
   const L = S.levels, ser = S.series, ok = L && !L.error;
-  $("lvsrc").textContent = ok ? "GLD options → GC · delayed · untested" : L && L.error ? "Options levels unavailable: " + L.error : "";
+  $("lvsrc").textContent = ok ? "GLD options → GC · delayed · untested"
+    + (L.carried_from ? " · from " + fullT(L.carried_from) + " (today's options data is blank so far; open interest only updates after each US close)" : "")
+    : L && L.error ? "Options levels unavailable: " + L.error : "";
   $("lvsrc").title = "These levels have never been tested. The app is now forward-testing whether the walls hold better than nearby prices (Record → Research in progress).";
   const W = 360, H = 250, PR = 96, PL = 4, PT = 12, PB = 22;
   const items = ok ? [["Call wall", L.call_wall, "var(--bull)"], ["Put wall", L.put_wall, "var(--bear)"], ["Gamma flip", L.gamma_flip, "var(--amber)"],
@@ -1125,8 +1175,8 @@ function renderLevels() {
       <polyline class="draw" points="${pts.join(" ")}" fill="none" stroke="var(--gold)" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>`;
     const lx = X(ys.length - 1), ly = Y(ys[ys.length - 1]);
     svg += `<circle class="pulse" cx="${lx}" cy="${ly}" r="4" fill="var(--gold)"/><circle cx="${lx}" cy="${ly}" r="4" fill="var(--gold)" stroke="var(--bg)" stroke-width="2"/>
-      <text x="${PL}" y="${H - 4}" fill="var(--dim)" font-size="10" font-family="Inter">${tET(ser[0].t)}</text>
-      <text x="${W - PR}" y="${H - 4}" fill="var(--dim)" font-size="10" font-family="Inter" text-anchor="end">${tET(ser[ser.length - 1].t)}</text>`;
+      <text x="${PL}" y="${H - 4}" fill="var(--dim)" font-size="10" font-family="Inter">${axisT(ser[0].t, WD)}</text>
+      <text x="${W - PR}" y="${H - 4}" fill="var(--dim)" font-size="10" font-family="Inter" text-anchor="end">${axisT(ser[ser.length - 1].t, WD)}</text>`;
   }
   $("chart").innerHTML = `<svg class="chart num" viewBox="0 0 ${W} ${H}">${svg}</svg>`;
   renderPriceAlerts();
@@ -1304,8 +1354,28 @@ function staleCheck() {
   const e = (S.pipeline || {}).last_error;
   bar.hidden = false;
   bar.innerHTML = `<b>This data is ${dur(mins * 60000)} old.</b> It normally updates every ${sat ? "6 hours on Saturdays" : "15 minutes"},
-    so updates may be failing and the calls below may be out of date.${e ? ` Last problem: ${esc(e.where)}: ${esc(e.error)} (${tET(e.at)}).` : ""}
+    so updates may be failing and the calls below may be out of date.${e && !e.resolved_at ? ` Last problem: ${esc(e.where)}: ${esc(e.error)} (${tET(e.at)}).` : ""}
     Check your connection and tap refresh.`;
+}
+// Second gold price source (the PAXG gold token): a cross-check only; calls and grading use Yahoo's gold futures.
+function crossHTML(x) {
+  if (!x) return "Gold price cross-check: starts with the next cloud run";
+  const bad = x.status === "disagree" || x.status === "yahoo late";
+  const label = {ok: "agrees", disagree: "sources disagree", "yahoo late": "Yahoo is late", unavailable: "unavailable"}[x.status] || x.status;
+  return `Gold price cross-check${x.source ? ` (vs ${esc(x.source)})` : ""}: `
+    + (bad ? `<b style="color:var(--amber)">${label}</b>` : `<b>${label}</b>`)
+    + (x.note ? ` · <span class="muted">${esc(x.note)}</span>` : "") + ` · ${tET(x.checked_at)}`;
+}
+// The last problem, with its age. Once the same step has worked again (resolved_at), it is shown as history,
+// not as a current failure.
+function problemHTML(e, P) {
+  if (!e) return "Last problem: none recorded";
+  const age = dur(Date.now() - new Date(e.at)) + " ago", txt = `${esc(e.where)}: ${esc(e.error)}`;
+  if (e.resolved_at) return `<span class="muted">Last problem, fixed since (the next ${esc(e.where.split(" ")[0])} step worked, ${tET(e.resolved_at)}):
+    ${txt} · ${tET(e.at)}, ${age}</span>`;
+  const later = P && P.last_run_ok_at && new Date(P.last_run_ok_at) > new Date(e.at);
+  return `Last problem: <b style="color:var(--amber)">${txt}</b> · ${tET(e.at)}, ${age}`
+    + (later ? `<span class="muted"> · other runs have worked since; it clears when this step next works</span>` : "");
 }
 function renderPipeline() {
   const P = S.pipeline;
@@ -1317,7 +1387,8 @@ function renderPipeline() {
     <div class="sub2">Latest call made: ${ago(P.last_call_created_at)}</div>
     <div class="sub2">Market data this run: ${d.failed && d.failed.length ? `<b style="color:var(--amber)">failed: ${esc(d.failed.join(", "))}</b>` : "all downloaded"}${d.stale && d.stale.length ? ` · <b style="color:var(--amber)">old: ${esc(d.stale.join(", "))}</b>` : ""}</div>
     <div class="sub2">Bad price bars removed this run: ${d.cleaned && d.cleaned.length ? `<b style="color:var(--amber)">${esc(d.cleaned.join("; "))}</b>` : "none"}</div>
-    <div class="sub2">Last problem: ${e ? `${esc(e.where)}: ${esc(e.error)} (${tET(e.at)})` : "none recorded"}</div>
+    <div class="sub2">${crossHTML(P.crosscheck)}</div>
+    <div class="sub2">${problemHTML(e, P)}</div>
     <div class="sub2 muted" style="font-size:12px">A run that crashes publishes nothing, so the age of the published data is the main health signal.
       GitHub also emails you about failed workflow runs, and your phone warns when a scheduled call doesn't arrive.</div>`;
 }
@@ -1332,7 +1403,7 @@ function tick() {
   if (STATIC && S) {
     const mins = Math.round((now - new Date(S.now)) / 60000);
     $("clock").textContent = "· " + (mins < 1 ? "just now" : mins < 120 ? mins + "m ago" : tET(S.now));
-  } else $("clock").textContent = "· " + new Date().toLocaleTimeString("en-US", {timeZone: "America/New_York", hour: "numeric", minute: "2-digit"}) + " ET";
+  } else $("clock").textContent = "· " + when(new Date().toISOString(), HM);
 }
 
 // ---- tabs
@@ -1417,6 +1488,94 @@ async function load() {
   finally { btn.classList.remove("spin"); }
 }
 $("reload").onclick = () => load();
+// ---- Terms explained: a glossary card (Record tab), and the first mention of each term in a card is dotted;
+// tapping it shows the explanation. Plain text only (no HTML in the definitions).
+const GLOSS = [
+  ["ny", "New York session", "08:00–17:00 New York time, Monday to Friday. Its call is made shortly after 07:35 ET, before the session opens.", /\bNew York session\b/i],
+  ["overnight", "Overnight", "18:00 to 08:00 the next morning, New York time: from the evening reopen until just before New York. It is Asia followed by London. Its call is made at 17:30 ET and says whether gold will be higher or lower at 08:00 than at the 18:00 open.", /\bovernight\b/i],
+  ["asia", "Asia", "The first 8 hours of the overnight session, 18:00–02:00 New York time. It has its own call, made at the same time as the overnight call, so the two can disagree.", /\bAsia\b/],
+  ["london", "London", "02:00–08:00 New York time, the second half of the overnight session. There is no London call: 9 ways of calling it were tested and none beat simply saying \"bullish\" every day.", /\bLondon\b/],
+  ["sunday", "Sunday gap", "How far gold moves over the weekend: from Friday's 17:00 close to Sunday 19:00 New York time, an hour after the reopen. The final call is made at 17:15 ET on Sunday from how gold-backed crypto tokens moved over the weekend.", /\bSunday gap\b/i],
+  ["leans", "Bullish / bearish / neutral", "The call's lean for the session: gold higher, lower, or roughly unchanged. A neutral call counts as right if gold moved less than 0.4%.", null],
+  ["flat", "Flat", "A bullish or bearish call where gold moved less than 0.1% by the end. It counts as neither right nor wrong and is left out of the hit rate.", /\bflat\b/i],
+  ["conviction", "Low / higher conviction", "How strongly the factors agreed. Higher-conviction calls (score 0.5 or more) have their own backtest record, shown next to the call. It is not a probability.", /\b(?:higher|low) conviction\b/i],
+  ["insample", "In-sample", "Measured on the same 2 years of data that were used to choose the model. These numbers are likely to look better than the future will. The live record is the clean test.", /\bin-sample\b/i],
+  ["always", "Always bullish", "The simple baseline: how often just saying \"bullish\" every time would have been right in the same sessions. A call type is only useful if it beats this.", /\balways[ -]bullish\b/i],
+  ["backtest", "Backtest", "Replaying the model over about 2 years of past hourly prices to see how often it would have been right.", /\bbacktest\b/i],
+  ["live", "Live record", "Every official call since the model was frozen on 29 Nov 2026, graded after its session ends. It can't be edited or re-run, so it is the honest score.", /\blive record\b/i],
+  ["preview", "Preview / official call", "Only the first call made at or after its scheduled time counts (the official call). A call made earlier is a preview: it is remade on schedule and never graded. Re-runs afterwards are kept for reference but not graded.", /\bpreview\b/i],
+  ["range", "Expected range", "How far gold is likely to move in the session, sized from gold's volatility index (GVZ). In testing about 7 in 10 sessions closed inside it. It is about size, not direction.", /\b(?:expected|session) range\b/i],
+  ["walls", "Call wall / put wall", "The options strikes with the most dealer exposure above (call wall) and below (put wall) the price, from delayed GLD options. Untested: the app is forward-testing whether price holds at them.", /\b(?:call|put) wall\b/i],
+  ["flip", "Gamma flip", "The price where estimated options-dealer exposure switches from calming the market to amplifying it. Untested.", /\bgamma flip\b/i],
+  ["pain", "Max pain", "The price at which the most options would expire worthless at the nearest expiry. Untested, and the model gives it no weight.", /\bmax pain\b/i],
+  ["em", "Expected move (options)", "The move priced into the nearest at-the-money GLD options. Untested; different from the app's tested expected range.", /\bexpected move\b/i],
+  ["gvz", "GVZ", "The CBOE gold volatility index: how much movement options traders expect. It sizes the expected range.", /\bGVZ\b/],
+  ["checkpoint", "Checkpoint", "A number of graded calls fixed in advance (15, 50, 100…) at which results are reviewed, so decisions aren't made after a lucky or unlucky streak.", /\bcheckpoints?\b/i],
+  ["frozen", "Model v1 (frozen)", "The model's weights were fixed on 29 Nov 2026 and can only change at a checkpoint, as a new version, so the live record stays a fair test.", /\bfrozen\b/i],
+  ["et", "ET", "New York time (US Eastern). Use the switch at the top to show your own time instead, or both.", null],
+];
+const GBY = Object.fromEntries(GLOSS.map(g => [g[0], g]));
+$("gloss").innerHTML = GLOSS.map(([, t, d]) => `<div class="gterm"><b>${esc(t)}</b>${esc(d)}</div>`).join("");
+const GL_SKIP = "svg,button,a,input,textarea,select,script,style,.gl,#glosscard,#glpop,header,nav,#lock,.toast";
+function glossify(root) {
+  for (const card of root.querySelectorAll(".view .card")) {
+    if (card.id === "glosscard") continue;
+    const done = new Set([...card.querySelectorAll(".gl")].map(x => x.dataset.g));
+    const walker = document.createTreeWalker(card, NodeFilter.SHOW_TEXT, {acceptNode: n =>
+      n.nodeValue.trim() && !n.parentElement.closest(GL_SKIP) ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT});
+    const nodes = []; while (walker.nextNode()) nodes.push(walker.currentNode);
+    for (const node of nodes) {
+      for (const [key, , , re] of GLOSS) {
+        if (!re || done.has(key)) continue;
+        const m = re.exec(node.nodeValue);
+        if (!m) continue;
+        const after = node.splitText(m.index); after.nodeValue = after.nodeValue.slice(m[0].length);
+        const span = document.createElement("span"); span.className = "gl"; span.dataset.g = key; span.textContent = m[0];
+        node.parentNode.insertBefore(span, after);
+        done.add(key);
+        break;                                   // this text node changed; later terms are found in `after` next pass
+      }
+    }
+  }
+}
+let glPending = false;
+new MutationObserver(() => { if (glPending) return; glPending = true;
+  requestAnimationFrame(() => { glPending = false; try { glossify(document); } catch {} }); })
+  .observe(document.querySelector("main.views"), {childList: true, subtree: true});
+function showGloss(key) {
+  const g = GBY[key]; if (!g) return;
+  let pop = $("glpop");
+  if (!pop) { pop = document.createElement("div"); pop.id = "glpop"; pop.setAttribute("role", "dialog"); document.body.appendChild(pop); }
+  pop.innerHTML = `<button class="icon" aria-label="Close" style="width:30px;height:30px">✕</button><h3>${esc(g[1])}</h3><div>${esc(g[2])}</div>
+    <div class="muted" style="font-size:12px;margin-top:8px">All terms: Record tab → Terms explained.</div>`;
+  pop.hidden = false;
+  pop.querySelector("button").onclick = () => pop.hidden = true;
+}
+document.addEventListener("click", ev => {
+  const t = ev.target.closest && ev.target.closest(".gl");
+  if (t) { ev.preventDefault(); ev.stopPropagation(); showGloss(t.dataset.g); return; }
+  const pop = $("glpop"); if (pop && !pop.hidden && !ev.target.closest("#glpop")) pop.hidden = true;
+}, true);
+
+// Time zone switch (Record tab → Display, or tap the header clock): New York, your time, or both.
+const TZ_OPTS = SAME_TZ ? [["et", "New York (ET)"]] : [["et", "New York (ET)"], ["local", `My time (${LZ})`], ["both", "Both"]];
+function paintTz() {
+  $("tzseg").innerHTML = TZ_OPTS.map(([k, t]) => `<button data-tz="${k}" class="${k === TZM ? "on" : ""}">${esc(t)}</button>`).join("");
+}
+paintTz();
+$("tzseg").onclick = ev => { const b = ev.target.closest("[data-tz]"); if (b) setTz(b.dataset.tz); };
+$("clock").onclick = () => setTz(TZ_OPTS[(TZ_OPTS.findIndex(o => o[0] === TZM) + 1) % TZ_OPTS.length][0]);
+function setTz(mode) {
+  TZM = mode;
+  try { localStorage.setItem("tzMode", TZM); } catch {}
+  paintTz();
+  toast(TZM === "local" ? `Times in your time (${LZ})` : TZM === "both" ? `Times in New York and your time (${LZ})` : "Times in New York time (ET)");
+  if (!S) return;
+  for (const f of [renderHeader, renderCalls, renderHero, renderNext, renderDetail, renderLevels, renderEvents, renderNews,
+                   renderHistory, renderAlerts, renderPipeline, renderJournal, renderPriceAlerts, tick]) {
+    try { f(); } catch {}
+  }
+};
 function openGitHubRun(what) {
   if (!REPO) return toast("Repository not set");
   window.open(`https://github.com/${REPO}/actions/workflows/gold-bias.yml`, "_blank", "noopener");
