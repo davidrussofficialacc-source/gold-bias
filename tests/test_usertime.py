@@ -38,6 +38,16 @@ class UserTime(unittest.TestCase):
         usertime.configure({"__settings__": {"tz": "Not/AZone"}})
         self.assertEqual(usertime.at(T), "08:00 ET")
 
+    def test_overnight_notification_has_london_without_a_lean(self):
+        usertime.configure({"__settings__": {"tz": "Asia/Manila", "tz_mode": "both"}})
+        s = dt.datetime(2026, 12, 2, 18, 0, tzinfo=ET)
+        c = {"kind": "overnight", "start": s.isoformat(), "end": (s + dt.timedelta(hours=14)).isoformat(),
+             "payload": {"combined": {"lean": "bullish"}, "votes": []}}
+        _, body = brief.notification(c, {})
+        line = next(x for x in body.splitlines() if x.startswith("London"))
+        self.assertEqual(line, "London 02:00–08:00 ET (15:00–21:00 GMT+8): no call (gold rose in ~56% of London sessions)")
+        self.assertNotIn("London", brief.notification(dict(c, kind="asia"), {})[1])   # once, on the overnight one
+
     def test_call_notification(self):
         usertime.configure({"__settings__": {"tz": "Asia/Manila", "tz_mode": "both"}})
         c = {"kind": "ny", "start": T.isoformat(), "end": (T + dt.timedelta(hours=9)).isoformat(),

@@ -11,6 +11,7 @@ import usertime
 
 LABELS = {"ny": "New York", "overnight": "Overnight", "asia": "Asia", "sunday": "Sunday gap"}
 ARROW = {"bullish": "↗", "bearish": "↘", "neutral": "→"}
+LONDON_UP = 0.56       # share of London sessions (02:00-08:00 ET) gold rose in, 2 years of hourly data (in-sample)
 
 
 def short_name(v: dict) -> str:
@@ -48,6 +49,12 @@ def notification(c: dict, model_stats: dict) -> tuple[str, str]:
     if rng:
         lines.append(f"Range ±{rng['half']:.0f} ({rng['lo']:,.0f}–{rng['hi']:,.0f})"
                      + (" · widened for " + ", ".join(rng["widened_for"][:2]) if rng.get("widened_for") else ""))
+    if c["kind"] == "overnight":
+        # London (02:00-08:00 ET) is the second half of this session. No London call: none of the 9 tested ways
+        # beat always-bullish (research/CANDIDATES.md), so only the window and that base rate are given.
+        ls = iso(c["start"]) + dt.timedelta(hours=8)
+        lines.append(f"London {usertime.span(ls, ls + dt.timedelta(hours=6))}: no call "
+                     f"(gold rose in ~{round(LONDON_UP * 100)}% of London sessions)")
     sign = 1 if lean == "bullish" else -1 if lean == "bearish" else 0
     votes = sorted(p.get("votes") or [], key=lambda v: -abs(v["value"] * v["weight"]))
     if sign:

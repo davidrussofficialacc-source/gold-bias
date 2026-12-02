@@ -836,6 +836,8 @@ function briefText(c) {
   L.push("", "Why this window:", ...b.why.map(x => "- " + x), "", "Opposing case:", ...b.against.map(x => "- " + x));
   if (b.change.length) L.push("", "What would change it:", ...b.change.map(x => "- " + x));
   if (b.data) L.push("", b.data);
+  const lon = londonInfo(c);
+  if (lon) L.push("", `London (${lon.when}): ${lon.text} ${lon.status}`);
   const n = NOTES && NOTES[noteKey(c)];
   if (n) L.push("", `My notes (${fullT(n.at)})${n.tag ? " · " + TAGS[n.tag] : ""}:`, n.text);
   L.push("", "Bias only, not trading advice. Backtest rates are in-sample.");
@@ -992,6 +994,33 @@ function replayHTML(c) {
     <svg viewBox="0 0 ${W} ${H}" class="num" role="img" aria-label="Session price path">${svg}</svg></div>`;
 }
 
+// ---- London (02:00–08:00 ET), the second half of the overnight session. There is NO London call: 9 pre-declared
+// ways of calling it were tested and none beat always-bullish in both halves (research/CANDIDATES.md). The brief
+// only shows the window, that base rate, and how gold has moved in it (from the chart data the app already has).
+const LONDON_UP = 0.56;            // share of London sessions gold rose in, 2 years of hourly data (in-sample)
+function londonInfo(c) {
+  if (c.kind !== "overnight" && c.kind !== "asia") return null;
+  const H = 3600e3, a = new Date(new Date(c.kind === "asia" ? c.end : c.start).getTime() + (c.kind === "asia" ? 0 : 8 * H));
+  const b = new Date(a.getTime() + 6 * H), now = Date.now();
+  const pts = ((S && S.series) || []).map(p => [new Date(p.t).getTime(), p.c]);
+  const before = pts.filter(p => p[0] < a.getTime()), inside = pts.filter(p => p[0] >= a.getTime() && p[0] < b.getTime());
+  let move = null;
+  if (before.length && inside.length && before[before.length - 1][0] >= a.getTime() - 2 * H) {
+    const ref = before[before.length - 1][1];                // close of the bar just before 02:00 ≈ London's open
+    move = inside[inside.length - 1][1] / ref - 1;
+  }
+  const status = now < a.getTime() ? `Starts ${tET(a.toISOString())}.`
+    : move == null ? (now < b.getTime() ? "Under way." : "Ended.")
+    : now < b.getTime() ? `So far: gold ${pct(move)} since the London open.` : `Gold moved ${pct(move)} in London.`;
+  return {when: span(a.toISOString(), b.toISOString()), move, status,
+          text: `No call. None of the 9 ways tested beat simply saying "bullish": gold rose in about ${Math.round(LONDON_UP * 100)}% of London sessions over 2 years (in-sample).`};
+}
+function londonHTML(c) {
+  const L = londonInfo(c);
+  if (!L) return "";
+  return `<div class="bconv" style="margin-top:10px"><b>London · ${esc(L.when)}</b>
+    <span>${esc(L.text)} <b${L.move == null ? "" : ` style="color:${L.move >= 0 ? "var(--bull)" : "var(--bear)"}"`}>${esc(L.status)}</b></span></div>`;
+}
 function renderBrief(c) {
   const b = briefOf(c), st = callStatus(c), wp = c.payload.writeup_pending;
   const sec = (n, title, items, open) => `<details class="bsec"${open ? " open" : ""}><summary><span class="bn">0${n}</span>${title}</summary>
@@ -1006,6 +1035,7 @@ function renderBrief(c) {
     <div class="bcut">Evidence cutoff ${fullT(b.cutoff)}${b.flags.length ? ` · <b class="amber">${esc(b.flags.join(" · "))}</b>` : ""}</div>
     ${b.outcome ? `<div class="bout ${c.result}">${esc(b.outcome)}</div>` : ""}
     ${replayHTML(c)}
+    ${londonHTML(c)}
     ${sec(1, "Why this window", b.why, false)}${sec(2, "Opposing case", b.against, false)}${b.change.length ? sec(3, "What would change it", b.change, false) : ""}
     ${b.data ? `<div class="bcut" style="margin-top:10px">${esc(b.data)}</div>` : ""}
     ${noteHTML(c)}
@@ -1402,8 +1432,8 @@ function tick() {
     el.style.width = Math.min(100, Math.max(0, (now - a) / (b - a) * 100)) + "%"; });
   if (STATIC && S) {
     const mins = Math.round((now - new Date(S.now)) / 60000);
-    $("clock").textContent = "· " + (mins < 1 ? "just now" : mins < 120 ? mins + "m ago" : tET(S.now));
-  } else $("clock").textContent = "· " + when(new Date().toISOString(), HM);
+    $("clock").textContent = "· " + (mins < 1 ? "just now" : mins < 120 ? mins + "m ago" : `${axisT(S.now, WD)} ${zoneTag()}`);
+  } else $("clock").textContent = `· ${axisT(new Date().toISOString())} ${zoneTag()}`;     // one zone: the header is narrow
 }
 
 // ---- tabs
