@@ -8,6 +8,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import pandas as pd  # noqa: E402
 
+import data  # noqa: E402
 import levels_test as L  # noqa: E402
 import server  # noqa: E402
 import store  # noqa: E402
@@ -168,6 +169,43 @@ class PineScript(unittest.TestCase):
         self.assertEqual([c["kind"] for c in got], ["asia", "ny"])     # last week's Sunday gap dropped (>12 h)
         self.assertEqual(got[1]["ref"].hour, 8)                         # graded from the 08:00 open
         self.assertIn("factors roughly cancel out", got[0]["text"])
+
+    def test_script_without_options_levels(self):
+        s = server.pine_script({"gc_spot": 3655.4, "unavailable": "no open interest"},
+                               dt.datetime(2026, 12, 2, 5, 53, tzinfo=ET), ("Overnight", {"hi": 3677.3, "lo": 3586.7}))
+        self.assertNotIn("Call wall", s)
+        self.assertIn("Overnight range high", s)                        # the tested range is still drawn
+        self.assertIn("no options levels", s)
+
+    def test_blank_open_interest_gives_no_levels(self):
+        """Yahoo blanked GLD open interest on 2026-12-02 and junk walls (both 6301, gold 3655) came out."""
+        import pandas as pd
+        def chain(oi_near):
+            strikes = [300 + i for i in range(60)] + [570]
+            oi = [oi_near] * 60 + [50]
+            df = pd.DataFrame({"strike": strikes, "openInterest": oi, "impliedVolatility": [0.2] * 61,
+                               "bid": [1.0] * 61, "ask": [1.2] * 61, "lastPrice": [1.1] * 61})
+            return type("C", (), {"calls": df, "puts": df.copy()})()
+        class Tk:
+            def __init__(self, oi): self.oi, self.options = oi, ["2026-12-03", "2026-12-04"]
+            def option_chain(self, e): return chain(self.oi)
+        snap = {"gld": {"last": 330.6}, "gold": {"last": 3655.4}}
+        orig = (data.snapshot, data.yf.Ticker)
+        try:
+            data.snapshot = lambda: snap
+            for oi, ok in ((0, False), (500, True)):
+                data._cache.pop("levels", None)
+                data.yf.Ticker = lambda t, oi=oi: Tk(oi)
+                lv = data.gold_levels()
+                self.assertEqual(not lv.get("error"), ok, lv)
+                if ok:
+                    self.assertGreater(lv["call_wall"], lv["gc_spot"])
+                    self.assertLess(lv["put_wall"], lv["gc_spot"])
+                else:
+                    self.assertEqual(lv["gc_spot"], 3655.4)
+        finally:
+            data.snapshot, data.yf.Ticker = orig
+            data._cache.pop("levels", None)
 
     def test_balanced_blocks(self):
         s = self.script(("Asia", {"hi": 1.0, "lo": 0.5}))

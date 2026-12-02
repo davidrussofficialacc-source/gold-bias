@@ -1097,7 +1097,7 @@ function renderDetail() {
 // ---- Levels
 function renderLevels() {
   const L = S.levels, ser = S.series, ok = L && !L.error;
-  $("lvsrc").textContent = ok ? "GLD options → GC · delayed · untested" : "";
+  $("lvsrc").textContent = ok ? "GLD options → GC · delayed · untested" : L && L.error ? "Options levels unavailable: " + L.error : "";
   $("lvsrc").title = "These levels have never been tested. The app is now forward-testing whether the walls hold better than nearby prices (Record → Research in progress).";
   const W = 360, H = 250, PR = 96, PL = 4, PT = 12, PB = 22;
   const items = ok ? [["Call wall", L.call_wall, "var(--bull)"], ["Put wall", L.put_wall, "var(--bear)"], ["Gamma flip", L.gamma_flip, "var(--amber)"],

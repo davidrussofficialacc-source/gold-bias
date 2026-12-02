@@ -812,7 +812,11 @@ def refresh_news():
 def pine():
     lv = data.gold_levels()
     if lv.get("error"):
-        raise HTTPException(503, lv["error"])
+        # No options levels right now: still give a script (sessions, calls, the tested range), saying why.
+        spot = lv.get("gc_spot") or (data.snapshot().get("gold") or {}).get("last")
+        if not spot:
+            raise HTTPException(503, lv["error"])
+        lv = {"gc_spot": round(spot, 1), "unavailable": lv["error"]}
     now = now_et()
     return pine_script(lv, now, focus_range(), pine_calls(now))
 
@@ -1082,7 +1086,9 @@ def pine_script(lv: dict, now: dt.datetime, rng: tuple[str, dict] | None = None,
         '    sh = basis == "Off" or math.abs(shift) < 0.5 ? "" : " · levels shifted " + (shift > 0 ? "+" : "") + '
         'str.tostring(shift, "0.0") + " to this chart"',
         '    txt = stale ? "Gold Bias levels are " + str.tostring(math.round(hrs / 24, 1)) + " days old: copy a fresh script" '
-        f': "Gold Bias levels from {stamp}" + sh',
+        f': "Gold Bias levels from {stamp}" + sh'
+        + (' + " · no options levels: GLD open interest was missing, copy again after the US open"'
+           if lv.get("unavailable") else ""),
         "    table.cell(info, 0, 0, txt, text_color=color.white, text_size=size.small, text_halign=text.align_left, "
         "bgcolor=stale ? color.new(color.red, 20) : color.new(color.gray, 70))"]
     for i, c in enumerate(calls):

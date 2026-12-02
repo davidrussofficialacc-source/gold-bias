@@ -2,6 +2,7 @@
 
 ## 2026-12-02 — London on the TradingView chart
 
+- **Fix: junk options levels.** Before the US open on 2026-12-02, Yahoo showed zero open interest on every near GLD strike. The app still built "walls" from a few odd far-away rows (both walls 6301 with gold at 3655; max pain 2985). Now levels are skipped unless at least 10 strikes within 10% of the price have open interest, and each wall must be on its own side of the price. When they're skipped, the Levels tab says why, and the TradingView script still comes with sessions, calls and the tested range, plus a note to copy again after the US open. No calls were affected: the model gives the options vote zero weight. The walls already recorded for the forward test (30 Nov, 1 Dec) were checked and are sensible.
 - **London session (02:00–08:00 ET) on the chart:** green shading, plus a dotted line at London's opening price labelled "no call". This is for orientation only. The app makes no London call: all 9 London candidates failed the research (none beat always-bullish in both halves; `research/CANDIDATES.md`). The grey "rest of overnight" shading is now this green London shading.
 
 ## 2026-11-30 — TradingView script: spot charts, sessions, calls

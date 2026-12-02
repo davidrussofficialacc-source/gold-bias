@@ -280,6 +280,9 @@ def _gamma(s: float, k: float, t: float, iv: float, r: float = 0.04) -> float:
     return _npdf(d1) / (s * iv * math.sqrt(t))
 
 
+MIN_STRIKES_WITH_OI = 10      # GLD strikes within 10% of the price that need open interest to build levels
+
+
 def gold_levels() -> dict:
     """Dealer-gamma style levels from GLD options (free, delayed), converted to GC futures prices.
 
@@ -311,8 +314,13 @@ def gold_levels() -> dict:
                                  float(r.get("bid") or 0), float(r.get("ask") or 0), float(r.get("lastPrice") or 0)])
             if nearest is None and t_years * 365 >= 0.7:
                 nearest = (e, ch, t_years)
-        if not rows:
-            return {"error": "no options open interest"}
+        # Yahoo sometimes blanks open interest (seen 2026-12-02 before the US open: every near strike showed 0).
+        # Walls built from the few odd rows left were nonsense (both walls 6301 with gold at 3655), so require
+        # open interest on enough strikes near the price before drawing anything.
+        near = {r[0] for r in rows if abs(r[0] / gld_spot - 1) <= 0.10}
+        if len(near) < MIN_STRIKES_WITH_OI:
+            return {"error": "GLD options show almost no open interest right now (Yahoo often blanks it before "
+                             "the US open), so the options levels are skipped", "gc_spot": round(gc_spot, 1)}
 
         # Replace junk IVs (yfinance returns ~0 when the market is closed) with the median of sane ones.
         sane = sorted(r[2] for r in rows if 0.04 < r[2] < 2.5)
@@ -337,8 +345,11 @@ def gold_levels() -> dict:
             else:
                 b[1] -= v
         # Call wall: biggest call gamma at/above spot. Put wall: biggest put gamma at/below spot.
-        above = {k: v for k, v in by_strike.items() if k >= gld_spot} or by_strike
-        below = {k: v for k, v in by_strike.items() if k <= gld_spot} or by_strike
+        above = {k: v for k, v in by_strike.items() if k >= gld_spot}
+        below = {k: v for k, v in by_strike.items() if k <= gld_spot}
+        if not above or not below:
+            return {"error": "GLD options cover only one side of the price, so the walls are skipped",
+                    "gc_spot": round(gc_spot, 1)}
         call_wall = max(above.items(), key=lambda kv: kv[1][0])[0]
         put_wall = min(below.items(), key=lambda kv: kv[1][1])[0]
 
@@ -373,12 +384,14 @@ def gold_levels() -> dict:
                 if straddle <= 0:
                     straddle = gld_spot * fallback_iv * math.sqrt(t_years) * 0.8
                 em = straddle
+                if not (ch.calls["openInterest"].fillna(0).sum() + ch.puts["openInterest"].fillna(0).sum()):
+                    strikes = []                     # no open interest on this expiry: no max pain (was its lowest strike)
                 pains = []
                 for s in strikes:
                     pain = sum(max(0, s - k) * oi for k, oi in zip(ch.calls["strike"], ch.calls["openInterest"].fillna(0)))
                     pain += sum(max(0, k - s) * oi for k, oi in zip(ch.puts["strike"], ch.puts["openInterest"].fillna(0)))
                     pains.append((pain, s))
-                max_pain = min(pains)[1]
+                max_pain = min(pains)[1] if pains else None
 
         to_gc = lambda x: round(x * ratio, 1) if x is not None else None
         return {
