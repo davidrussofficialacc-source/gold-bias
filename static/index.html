@@ -1321,9 +1321,46 @@ function renderLiveVsTested() {
     return `<div class="accrow"><div class="t">${SHORT[k]} <span class="lvs ${cls}">${st}</span></div>
       <div class="big">${p(s.hit)}</div>${prog}
       <div class="sub2">Live ${p(s.hit)}${s.wilson ? ` (likely ${p(s.wilson[0])}–${p(s.wilson[1])})` : ""} over ${s.n} directional calls · backtest ${p(s.tested)} (in-sample)${s.last20.n ? ` · last ${s.last20.n}: ${p(s.last20.hit)}` : ""}</div>
-      ${s.strong.n || s.weak.n ? `<div class="sub2">Strong ${p(s.strong.hit)} (${s.strong.n}) · weak ${p(s.weak.hit)} (${s.weak.n})</div>` : ""}</div>`;
+      ${s.strong.n || s.weak.n ? `<div class="sub2">Strong ${p(s.strong.hit)} (${s.strong.n}) · weak ${p(s.weak.hit)} (${s.weak.n})</div>` : ""}
+      ${liveChartHTML(s)}</div>`;
   }).join("") + rangeLiveHTML() + `<div class="sub2 muted" style="font-size:12px">"Below test" means live accuracy is clearly worse than the backtest
     (even allowing for luck). You'll get an alert if that happens, and the models are re-tested automatically every month.</div>`;
+}
+// Live hit rate after each graded directional call (flats left out), with its 95% Wilson band, against the
+// backtest rate (in-sample) and what "always bullish" scored in the backtest. Dots: each call, green right / red wrong.
+function wilsonJS(w, n, z = 1.96) {
+  if (!n) return null;
+  const p = w / n, d = 1 + z * z / n, c = (p + z * z / (2 * n)) / d, h = z * Math.sqrt(p * (1 - p) / n + z * z / (4 * n * n)) / d;
+  return [Math.max(0, c - h), Math.min(1, c + h)];
+}
+function liveChartHTML(s) {
+  const pts = (s.series || []).filter(x => x.r === "w" || x.r === "l");
+  if (!pts.length) return "";
+  let w = 0;
+  const rows = pts.map((x, i) => { if (x.r === "w") w++; return {n: i + 1, hit: w / (i + 1), band: wilsonJS(w, i + 1), win: x.r === "w"}; });
+  const abs = pts.filter(x => x.ab === "w" || x.ab === "l"), abLive = abs.length ? abs.filter(x => x.ab === "w").length / abs.length : null;
+  const N = Math.max(rows.length, 20), W = 330, H = 128, L = 30, R = 8, T = 8, B = 18;
+  const X = n => L + (N === 1 ? 0 : (n - 1) / (N - 1)) * (W - L - R), Y = v => T + (1 - v) * (H - T - B);
+  const pc = v => Math.round(v * 100) + "%";
+  let svg = "";
+  for (const v of [0, .5, 1]) svg += `<line x1="${L}" x2="${W - R}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--line)"/>
+    <text x="${L - 5}" y="${Y(v) + 3}" fill="var(--dim)" font-size="9" text-anchor="end">${pc(v)}</text>`;
+  for (const m of [15, 50, 100]) if (m <= N) svg += `<line x1="${X(m)}" x2="${X(m)}" y1="${T}" y2="${H - B}" stroke="var(--line2)" stroke-dasharray="2 3"/>
+    <text x="${X(m)}" y="${H - 5}" fill="var(--dim)" font-size="9" text-anchor="middle">${m}</text>`;
+  svg += `<text x="${L}" y="${H - 5}" fill="var(--dim)" font-size="9">1</text>`;
+  if (rows.length > 1) svg += `<polygon points="${rows.map(r => `${X(r.n).toFixed(1)},${Y(r.band[1]).toFixed(1)}`)
+    .concat(rows.slice().reverse().map(r => `${X(r.n).toFixed(1)},${Y(r.band[0]).toFixed(1)}`)).join(" ")}" fill="rgba(227,179,65,.12)"/>`;
+  if (s.tested_ab != null) svg += `<line x1="${L}" x2="${W - R}" y1="${Y(s.tested_ab)}" y2="${Y(s.tested_ab)}" stroke="var(--muted)" stroke-dasharray="1.5 3"/>`;
+  if (s.tested != null) svg += `<line x1="${L}" x2="${W - R}" y1="${Y(s.tested)}" y2="${Y(s.tested)}" stroke="var(--gold)" stroke-dasharray="5 4"/>`;
+  if (rows.length > 1) svg += `<polyline points="${rows.map(r => `${X(r.n).toFixed(1)},${Y(r.hit).toFixed(1)}`).join(" ")}" fill="none" stroke="var(--text, #fff)" stroke-width="1.8"/>`;
+  svg += rows.map(r => `<circle cx="${X(r.n).toFixed(1)}" cy="${Y(r.hit).toFixed(1)}" r="2.6" fill="${r.win ? "var(--bull)" : "var(--bear)"}"/>`).join("");
+  const last = rows[rows.length - 1];
+  return `<svg viewBox="0 0 ${W} ${H}" class="num" role="img" style="grid-column:1/-1;width:100%;margin-top:8px"
+      aria-label="Live hit rate ${pc(last.hit)} after ${last.n} calls; backtest ${s.tested != null ? pc(s.tested) : "unknown"}">${svg}</svg>
+    <div class="sub2 muted" style="font-size:12px">White line: live hit rate after each call (shaded: where it likely really is, which narrows as calls add up).
+      <span style="color:var(--gold)">Dashed</span>: backtest ${s.tested != null ? pc(s.tested) : "—"} (in-sample) ·
+      dotted: always bullish ${s.tested_ab != null ? pc(s.tested_ab) : "—"} in the backtest${abLive != null ? `, ${pc(abLive)} on these same live sessions` : ""}.
+      Lines at 15, 50 and 100 calls are the checkpoints.</div>`;
 }
 function rangeLiveHTML() {
   const R = S.ranges_live, T = (S.model && S.model.ranges) || {};

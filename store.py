@@ -468,8 +468,15 @@ def live_vs_tested(model_stats: dict) -> dict:
             status = "above_tested"
         else:
             status = "on_track"
+        honest = (model_stats.get("models", {}).get(kind) or {}).get("honest") or {}
         out[kind] = {**live, "tested": tested, "status": status, "strong": by["strong"], "weak": by["weak"],
-                     "last20": _hit(rows[-20:]), "needed": MIN_LIVE}
+                     "last20": _hit(rows[-20:]), "needed": MIN_LIVE,
+                     # for the Record-tab chart: each graded directional call in order, and what "always bullish"
+                     # would have scored on the same session under the same grading rule
+                     "series": [{"day": r["day"], "r": r["result"][0],
+                                 "ab": outcome("bullish", r["move"])[0] if r["move"] is not None else None}
+                                for r in rows],
+                     "tested_ab": honest.get("always_bullish_same")}
     return out
 
 
