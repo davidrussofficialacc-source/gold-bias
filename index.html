@@ -1,0 +1,1771 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<!-- Content-Security-Policy: no scripts, fonts or connections except this site, Google Fonts and the trigger worker.
+     Even if hostile text slipped into the page (e.g. a news feed), it couldn't load code or send data anywhere else. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self' https://gold-bias-trigger.davidrussofficialacc.workers.dev; object-src 'none'; base-uri 'none'; form-action 'self'">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b0b0d">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Gold Bias">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="static/icon-192.png">
+<link rel="apple-touch-icon" href="static/apple-touch-icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<script>window.GB_STATIC=true;window.GB_REPO="davidrussofficialacc-source/gold-bias";window.GB_RUN_URL="https://gold-bias-trigger.davidrussofficialacc.workers.dev/run";window.GB_STATE_URL="https://gold-bias-trigger.davidrussofficialacc.workers.dev/state";</script>
+<title>Gold Bias</title>
+<style>
+  :root {
+    --bg: #0b0b0d; --panel: rgba(24,24,28,.72); --panel-solid: #17171b; --panel2: #1f1f24; --line: rgba(255,255,255,.07);
+    --line2: rgba(255,255,255,.12); --text: #f2efe8; --muted: #9a9aa3; --dim: #64646d;
+    --gold: #e3b341; --gold2: #f6d77c; --gold-deep: #a8792a;
+    --bull: #34c48b; --bear: #f0605a; --neu: #a2a6ae; --amber: #f0a43c;
+    --mood: rgba(227,179,65,.10);
+    --r: 18px; --ease: cubic-bezier(.22,1,.36,1); --spring: cubic-bezier(.34,1.56,.64,1);
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; background: var(--bg); color: var(--text);
+    font: 15px/1.5 Inter, "Segoe UI", system-ui, -apple-system, sans-serif; -webkit-font-smoothing: antialiased; }
+  .num { font-variant-numeric: tabular-nums; }
+  a { color: inherit; }
+  button { font: inherit; color: inherit; }
+  .bullish { color: var(--bull); } .bearish { color: var(--bear); } .neutral { color: var(--neu); }
+
+  /* ---- ambient background that follows the bias ---- */
+  #glow { position: fixed; inset: -20vh -20vw auto; height: 90vh; z-index: 0; pointer-events: none;
+    background: radial-gradient(60% 55% at 50% 0%, var(--mood), transparent 70%),
+                radial-gradient(35% 35% at 85% 10%, rgba(227,179,65,.07), transparent 70%);
+    transition: background 1.2s var(--ease); }
+  .app { position: relative; z-index: 1; max-width: 1240px; margin: 0 auto;
+    padding: calc(14px + env(safe-area-inset-top)) 16px calc(104px + env(safe-area-inset-bottom)); }
+
+  /* ---- top bar ---- */
+  .top { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; }
+  .brand { display: flex; align-items: center; gap: 10px; min-width: 0; }
+  .logo { width: 34px; height: 34px; border-radius: 11px; flex: none; position: relative;
+    background: conic-gradient(from 210deg, var(--gold-deep), var(--gold2), var(--gold), var(--gold-deep));
+    box-shadow: 0 0 22px rgba(227,179,65,.35), inset 0 0 0 1px rgba(255,255,255,.25); }
+  .logo::after { content: ""; position: absolute; inset: 9px; border-radius: 50%; background: var(--bg); opacity: .85; }
+  .bt { font-weight: 700; font-size: 16px; letter-spacing: -.2px; line-height: 1.1; }
+  .sub { font-size: 12px; color: var(--muted); display: flex; align-items: center; gap: 6px; white-space: nowrap; }
+  .live-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--dim); flex: none; }
+  .live-dot.on { background: var(--bull); box-shadow: 0 0 0 0 rgba(52,196,139,.6); animation: ping 2s infinite; }
+  @keyframes ping { 0% { box-shadow: 0 0 0 0 rgba(52,196,139,.55); } 80%, 100% { box-shadow: 0 0 0 8px rgba(52,196,139,0); } }
+  .pxbox { margin-left: auto; text-align: right; }
+  .px { font-size: 22px; font-weight: 700; letter-spacing: -.5px; line-height: 1.1; }
+  .chg { font-size: 12.5px; font-weight: 600; }
+  .icon { width: 38px; height: 38px; border-radius: 12px; border: 1px solid var(--line2); background: var(--panel);
+    display: grid; place-items: center; cursor: pointer; flex: none; transition: transform .2s var(--ease), border-color .2s; }
+  .icon:active { transform: scale(.92); }
+  .gl { border-bottom: 1px dotted currentColor; cursor: help; }
+  #glpop { position: fixed; left: 50%; bottom: 84px; transform: translateX(-50%); width: min(440px, calc(100% - 32px));
+    background: var(--panel-solid); border: 1px solid var(--line2); border-radius: 16px; padding: 14px 16px; z-index: 60;
+    box-shadow: 0 12px 40px rgba(0,0,0,.45); font-size: 14px; line-height: 1.45; }
+  #glpop h3 { margin: 0 0 6px; font-size: 15px; } #glpop button { float: right; margin: -4px -6px 0 8px; }
+  .gterm { padding: 8px 0; border-bottom: 1px solid var(--line); font-size: 13.5px; line-height: 1.45; }
+  .gterm:last-child { border-bottom: 0; } .gterm b { display: block; margin-bottom: 2px; }
+  .seg { display: flex; gap: 6px; margin-top: 4px; } .seg button { flex: 1; padding: 9px 6px; border-radius: 10px;
+    border: 1px solid var(--line2); background: var(--panel); color: var(--dim); font: 600 13px Inter, sans-serif; cursor: pointer; }
+  .seg button.on { color: var(--gold); border-color: var(--gold); }
+  #clock { cursor: pointer; }
+  .icon svg { width: 18px; height: 18px; }
+  .icon.spin svg { animation: spin .8s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  /* ---- ticker tape ---- */
+  .ticker { overflow: hidden; margin: 0 -16px 16px; padding: 9px 0; border-block: 1px solid var(--line);
+    mask-image: linear-gradient(90deg, transparent, #000 8%, #000 92%, transparent);
+    -webkit-mask-image: linear-gradient(90deg, transparent, #000 8%, #000 92%, transparent); }
+  .tape { display: flex; gap: 26px; width: max-content; font-size: 12.5px; color: var(--muted);
+    animation: tape 38s linear infinite; padding-left: 16px; }
+  .ticker:hover .tape { animation-play-state: paused; }
+  .tape span b { color: var(--text); font-weight: 600; margin: 0 4px; }
+  @keyframes tape { to { transform: translateX(-50%); } }
+
+  /* ---- cards ---- */
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: var(--r); padding: 18px;
+    backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); margin-bottom: 14px; position: relative; }
+  h2 { font-size: 12px; text-transform: uppercase; letter-spacing: 1px; color: var(--muted); margin: 0 0 14px; font-weight: 600;
+    display: flex; align-items: center; gap: 10px; }
+  h2 .r { margin-left: auto; text-transform: none; letter-spacing: 0; font-weight: 500; font-size: 11.5px; color: var(--dim); }
+  .enter { animation: rise .55s var(--ease) both; }
+  @keyframes rise { from { opacity: 0; transform: translateY(14px); } }
+
+  /* ---- call switcher ---- */
+  .switch { display: flex; gap: 10px; overflow-x: auto; scroll-snap-type: x mandatory; margin: 0 -16px 14px; padding: 2px 16px;
+    scrollbar-width: none; }
+  .switch::-webkit-scrollbar { display: none; }
+  .chip-call { scroll-snap-align: start; flex: 0 0 auto; min-width: 128px; text-align: left; cursor: pointer;
+    background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 10px 12px;
+    transition: border-color .25s, background .25s, transform .2s var(--ease); }
+  .chip-call:active { transform: scale(.97); }
+  .chip-call.sel { border-color: rgba(227,179,65,.7); background: linear-gradient(180deg, rgba(227,179,65,.12), rgba(227,179,65,.02)); }
+  .chip-call .k { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .7px; font-weight: 600; }
+  .chip-call .v { font-size: 15px; font-weight: 700; display: flex; align-items: center; gap: 6px; margin: 2px 0 1px; }
+  .chip-call .v i { width: 8px; height: 8px; border-radius: 50%; background: currentColor; box-shadow: 0 0 10px currentColor; }
+  .chip-call .s { font-size: 11px; color: var(--dim); white-space: nowrap; }
+
+  /* ---- hero ---- */
+  .hero { padding: 18px 18px 20px; overflow: hidden; }
+  .hero::before { content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none;
+    background: radial-gradient(80% 60% at 50% 35%, var(--mood), transparent 70%); }
+  .hero-top { display: flex; align-items: center; gap: 8px; position: relative; }
+  .hero-top .k { font-size: 12px; text-transform: uppercase; letter-spacing: 1px; color: var(--muted); font-weight: 600; }
+  .status { margin-left: auto; font-size: 11.5px; font-weight: 600; padding: 4px 10px; border-radius: 99px;
+    background: rgba(255,255,255,.06); color: var(--muted); white-space: nowrap; }
+  .status.live { background: rgba(52,196,139,.14); color: var(--bull); }
+  .status.win { background: rgba(52,196,139,.14); color: var(--bull); }
+  .status.loss { background: rgba(240,96,90,.14); color: var(--bear); }
+  .status.soon { background: rgba(227,179,65,.13); color: var(--gold); }
+  .gauge { display: block; width: min(290px, 84%); margin: 10px auto 0; overflow: visible; position: relative; }
+  .app, .views, .view { min-width: 0; }
+  body { overflow-x: hidden; }
+  .gauge .needle { transform-origin: 150px 150px; transition: transform 1.2s var(--spring); }
+  .lean-big { text-align: center; font-size: 40px; font-weight: 800; letter-spacing: 1.5px; line-height: 1; margin-top: 8px;
+    position: relative; text-shadow: 0 0 28px currentColor; }
+  .lean-meta { text-align: center; color: var(--muted); font-size: 13px; margin-top: 8px; position: relative; }
+  .conf { display: flex; gap: 3px; justify-content: center; margin: 10px auto 0; position: relative; }
+  .conf i { width: 16px; height: 5px; border-radius: 3px; background: rgba(255,255,255,.08); transition: background .4s; }
+  .tested { width: fit-content; margin: 12px auto 0; font-size: 12.5px; padding: 6px 12px; border-radius: 99px; position: relative;
+    background: rgba(255,255,255,.05); color: var(--muted); border: 1px solid var(--line); }
+  .tested b { color: var(--text); font-size: 13.5px; }
+  .tested.good { border-color: rgba(52,196,139,.4); } .tested.good b { color: var(--bull); }
+  .tested.ok b { color: var(--gold); }
+  .tested.meh b, .tested.untested { color: var(--muted); }
+  .acc { display: grid; gap: 10px; }
+  .lvs { font-size: 10.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .5px; padding: 2px 7px; border-radius: 6px;
+    margin-left: 6px; background: rgba(255,255,255,.06); color: var(--muted); vertical-align: 1px; }
+  .lvs.good { background: rgba(52,196,139,.14); color: var(--bull); }
+  .lvs.bad { background: rgba(240,96,90,.16); color: var(--bear); }
+  .accrow { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 10px; padding: 12px; border-radius: 14px;
+    background: rgba(255,255,255,.03); border: 1px solid var(--line); }
+  .accrow .t { font-weight: 600; font-size: 14px; }
+  .accrow .big { font-size: 22px; font-weight: 800; text-align: right; }
+  .accrow .sub2 { grid-column: 1 / -1; font-size: 12px; color: var(--muted); }
+  .accbar { grid-column: 1 / -1; position: relative; height: 8px; border-radius: 5px; background: rgba(255,255,255,.06); margin: 4px 0 2px; }
+  .accbar i { position: absolute; inset: 0 auto 0 0; border-radius: 5px; background: linear-gradient(90deg, var(--gold-deep), var(--gold2)); }
+  .accbar u { position: absolute; top: -3px; bottom: -3px; width: 2px; background: var(--text); opacity: .6; }
+  .headline { text-align: center; font-size: 15px; font-weight: 500; margin: 16px auto 0; max-width: 520px; position: relative; }
+  .progress { height: 4px; border-radius: 4px; background: rgba(255,255,255,.07); margin: 16px 0 4px; overflow: hidden; position: relative; }
+  .progress > i { position: absolute; inset: 0 auto 0 0; border-radius: 4px; background: linear-gradient(90deg, var(--gold-deep), var(--gold2));
+    transition: width 1s var(--ease); }
+  .progress-l { display: flex; justify-content: space-between; font-size: 11px; color: var(--dim); position: relative; }
+  .meta { text-align: center; font-size: 11.5px; color: var(--dim); margin-top: 14px; position: relative; }
+  .meta .amber, .rerun .amber { color: var(--amber); font-weight: 600; }
+  .stalebar { margin: 8px 16px 0; padding: 10px 12px; border-radius: 12px; font-size: 13px; line-height: 1.4;
+    background: rgba(240,164,60,.12); border: 1px solid rgba(240,164,60,.45); color: var(--text); }
+  .stalebar b { color: var(--amber); }
+  .dq { max-width: 420px; margin: 10px auto 0; font-size: 12px; text-align: center; color: var(--amber); position: relative; }
+  .rerun { max-width: 420px; margin: 12px auto 0; padding: 10px 12px; border-radius: 12px; font-size: 12.5px; text-align: center;
+    border: 1px dashed var(--line2); color: var(--muted); position: relative; }
+  .rerun b.bullish { color: var(--bull); } .rerun b.bearish { color: var(--bear); } .rerun b.neutral { color: var(--neu); }
+  .rerun span { display: block; font-size: 11.5px; color: var(--dim); margin-top: 3px; }
+  .rng { max-width: 420px; margin: 16px auto 0; position: relative; }
+  .rng-h { display: flex; align-items: baseline; gap: 8px; font-size: 12px; color: var(--muted); }
+  .rng-h b { color: var(--text); font-size: 14px; }
+  .rng-h .rng-s { margin-left: auto; font-size: 11.5px; }
+  .rng-s.in { color: var(--bull); } .rng-s.out { color: var(--amber); }
+  .rng-t { height: 8px; border-radius: 8px; background: rgba(255,255,255,.05); margin: 8px 0 4px; position: relative; }
+  .rng-t > u { position: absolute; top: 0; bottom: 0; border-radius: 8px; background: rgba(227,179,65,.22); border: 1px solid rgba(227,179,65,.45); }
+  .rng-t > s { position: absolute; top: -3px; bottom: -3px; width: 1px; background: var(--muted); opacity: .7; }
+  .rng-t > i { position: absolute; top: 50%; width: 12px; height: 12px; margin: -6px 0 0 -6px; border-radius: 50%;
+    background: var(--gold); border: 2px solid var(--bg); box-shadow: 0 0 0 1px var(--gold); transition: left 1s var(--ease); }
+  .rng-l { position: relative; height: 14px; font-size: 11px; color: var(--dim); }
+  .rng-l > span { position: absolute; transform: translateX(-50%); white-space: nowrap; }
+
+  /* ---- drivers ---- */
+  .summary { font-size: 14.5px; line-height: 1.65; margin: 0 0 12px; color: #dcd9d2; }
+  .watch { margin: 0 0 16px; padding: 0; list-style: none; display: grid; gap: 6px; }
+  .watch li { font-size: 13px; color: var(--muted); padding-left: 18px; position: relative; }
+  .watch li::before { content: ""; position: absolute; left: 3px; top: 8px; width: 6px; height: 6px; border-radius: 2px; background: var(--gold); transform: rotate(45deg); }
+  .brief { margin: -2px 0 4px; padding-top: 14px; border-top: 3px solid var(--neu); border-radius: 4px; color: var(--text); }
+  .brief.bullish { border-top-color: var(--bull); } .brief.bearish { border-top-color: var(--bear); }
+  .bk { font-size: 11.5px; font-weight: 700; letter-spacing: 1.2px; text-transform: uppercase; color: var(--muted); }
+  .bmeta { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; justify-content: space-between; margin-top: 6px;
+    font-size: 12.5px; color: var(--dim); }
+  .blean { font-size: 38px; font-weight: 800; letter-spacing: -.5px; margin: 10px 0 8px; display: flex; align-items: center; gap: 10px; }
+  .blean span { font-size: 30px; }
+  .blean.bullish { color: var(--bull); } .blean.bearish { color: var(--bear); } .blean.neutral { color: var(--neu); }
+  .bconv { display: grid; gap: 3px; margin: 2px 0 8px; }
+  .bconv b { font-size: 14px; color: var(--text); }
+  .bconv span, .bcut { font-size: 12.5px; color: var(--muted); }
+  .bcut .amber { color: var(--amber); }
+  details.bsec { border: 1px solid var(--line2); border-radius: 12px; margin-top: 10px; padding: 0 12px; }
+  details.bsec summary { list-style: none; cursor: pointer; padding: 12px 0; font-weight: 600; font-size: 14px; display: flex; gap: 10px; align-items: baseline; }
+  details.bsec summary::-webkit-details-marker { display: none; }
+  details.bsec summary::after { content: "▾"; margin-left: auto; color: var(--dim); transition: transform .2s; }
+  details.bsec[open] summary::after { transform: rotate(180deg); }
+  details.bsec .bn { font-size: 11.5px; color: var(--dim); font-variant-numeric: tabular-nums; }
+  details.bsec .watch { margin-bottom: 12px; }
+  .brief #copybrief { margin-top: 12px; }
+  .paform { display: grid; grid-template-columns: 1fr 1fr auto; gap: 8px; margin-bottom: 8px; }
+  .paform input { min-width: 0; background: var(--panel2); color: var(--text); border: 1px solid var(--line2); border-radius: 10px;
+    padding: 9px 10px; font: inherit; font-size: 14px; }
+  .paform .more { width: auto; margin: 0; padding: 8px 12px; }
+  @media (max-width: 380px) { .paform { grid-template-columns: 1fr 1fr; } .paform .more { grid-column: 1 / -1; } }
+  .bnote { margin-top: 12px; }
+  .btags { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+  .btags button { background: var(--panel2); border: 1px solid var(--line2); color: var(--muted); border-radius: 99px;
+    padding: 6px 12px; font: inherit; font-size: 12.5px; cursor: pointer; }
+  .btags button.on { border-color: var(--gold); color: var(--text); background: rgba(227,179,65,.14); }
+  .bk2 { font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: 1px; color: var(--muted); margin-bottom: 6px; }
+  .bk2 span { text-transform: none; letter-spacing: 0; font-weight: 400; color: var(--dim); margin-left: 6px; }
+  .bnote textarea { width: 100%; box-sizing: border-box; background: var(--panel2); color: var(--text); border: 1px solid var(--line2);
+    border-radius: 10px; padding: 10px; font: inherit; font-size: 14px; resize: vertical; min-height: 70px; }
+  .bnrow { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 6px; }
+  .bnrow .more { width: auto; margin: 0; padding: 8px 14px; }
+  .replay { margin-top: 10px; }
+  .replay svg { width: 100%; height: auto; display: block; margin-top: 4px; background: rgba(255,255,255,.02); border-radius: 10px; }
+  .bpick { display: flex; align-items: center; gap: 8px; margin: -4px 0 12px; font-size: 13px; color: var(--muted); }
+  .bpick span { flex: 1; text-align: center; font-weight: 600; color: var(--text); }
+  .bpick button { background: var(--panel2); border: 1px solid var(--line2); color: var(--text); border-radius: 10px;
+    min-width: 38px; height: 34px; font-size: 18px; cursor: pointer; }
+  .bpick button:disabled { opacity: .35; cursor: default; }
+  .bpick .bplatest { font-size: 12.5px; padding: 0 10px; }
+  .bout { margin-top: 8px; padding: 8px 10px; border-radius: 10px; font-size: 13px; background: var(--panel2); color: var(--text); }
+  .bout.win { border-left: 3px solid var(--bull); } .bout.loss { border-left: 3px solid var(--bear); }
+  .bout.flat { border-left: 3px solid var(--neu); }
+  details.drv { border-top: 1px solid var(--line); }
+  details.drv summary { list-style: none; cursor: pointer; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 7px 10px;
+    align-items: center; padding: 11px 0; }
+  details.drv summary::-webkit-details-marker { display: none; }
+  details.drv summary .dbar { grid-column: 1 / -1; grid-row: 2; }
+  details.drv[open] summary .dn::after { content: " ▴"; color: var(--dim); }
+  .dn { font-size: 13.5px; font-weight: 500; }
+  .dn small { color: var(--dim); font-weight: 400; margin-left: 4px; }
+  .dv { font-size: 12px; text-align: right; font-weight: 600; }
+  .dbar { height: 8px; border-radius: 5px; background: rgba(255,255,255,.06); position: relative; overflow: hidden; }
+  .dbar::after { content: ""; position: absolute; left: 50%; top: 0; bottom: 0; width: 1px; background: rgba(255,255,255,.2); }
+  .dbar > i { position: absolute; top: 0; bottom: 0; border-radius: 5px; width: 0; transition: width .9s var(--ease), left .9s var(--ease); }
+  .dwhy { font-size: 12.5px; color: var(--muted); padding: 0 0 12px; animation: rise .3s var(--ease); }
+  .hint { font-size: 11.5px; color: var(--dim); margin-top: 10px; }
+
+  /* ---- up next ---- */
+  .nexts { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; }
+  .nx { min-width: 0; background: rgba(255,255,255,.03); border: 1px solid var(--line); border-radius: 14px; padding: 12px; }
+  .nx .k { font-size: 11px; text-transform: uppercase; letter-spacing: .7px; color: var(--muted); font-weight: 600; }
+  .nx .t { font-size: 20px; font-weight: 700; letter-spacing: -.3px; margin: 4px 0 2px; color: var(--gold); }
+  .nx .d { font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+  /* ---- levels ---- */
+  svg.chart { width: 100%; height: auto; display: block; overflow: visible; }
+  .chart .lvl text { font-size: 11.5px; font-weight: 600; font-family: Inter, sans-serif; }
+  .pulse { transform-box: fill-box; transform-origin: center; animation: pulse 2s var(--ease) infinite; }
+  @keyframes pulse { 0% { transform: scale(1); opacity: .6; } 100% { transform: scale(3.2); opacity: 0; } }
+  .draw { stroke-dasharray: 1400; stroke-dashoffset: 1400; animation: draw 1.6s var(--ease) forwards; }
+  @keyframes draw { to { stroke-dashoffset: 0; } }
+  .tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 14px; }
+  .tile { background: rgba(255,255,255,.03); border: 1px solid var(--line); border-radius: 14px; padding: 11px 12px; }
+  .tile span { display: block; font-size: 10.5px; color: var(--dim); text-transform: uppercase; letter-spacing: .6px; margin-bottom: 3px; }
+  .tile b { font-size: 16px; font-weight: 700; }
+  .tile small { display: block; font-size: 11.5px; color: var(--muted); margin-top: 2px; }
+  .tile.wide { grid-column: 1 / -1; }
+
+  /* ---- events + news ---- */
+  .ev { display: grid; grid-template-columns: 12px minmax(0, 1fr) auto; gap: 2px 12px; padding: 12px 0; border-top: 1px solid var(--line); }
+  .ev:first-of-type { border-top: 0; }
+  .ev.past { opacity: .45; }
+  .ev .dot { width: 9px; height: 9px; border-radius: 50%; margin-top: 6px; background: var(--dim); }
+  .ev .dot.High { background: var(--bear); box-shadow: 0 0 10px rgba(240,96,90,.6); }
+  .ev .dot.Medium { background: var(--amber); }
+  .ev .ti { font-weight: 600; font-size: 14px; }
+  .ev .fx { font-size: 12px; color: var(--dim); }
+  .ev .when { text-align: right; font-size: 12px; color: var(--muted); white-space: nowrap; }
+  .ev .when b { display: block; color: var(--gold); font-size: 13px; }
+  .ev .why { grid-column: 2 / -1; font-size: 12.5px; color: var(--muted); margin-top: 4px; }
+  .lean-tag { font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: .6px; padding: 2px 7px; border-radius: 6px; margin-left: 6px;
+    vertical-align: 1px; background: rgba(255,255,255,.06); }
+  .lean-tag.bullish { background: rgba(52,196,139,.14); } .lean-tag.bearish { background: rgba(240,96,90,.14); }
+  .themes { font-size: 13.5px; line-height: 1.6; margin: 0 0 12px; padding: 12px 14px; border-radius: 14px;
+    background: linear-gradient(135deg, rgba(227,179,65,.10), rgba(227,179,65,.02)); border: 1px solid rgba(227,179,65,.18); }
+  .themes:empty { display: none; }
+  .nw { display: block; text-decoration: none; padding: 11px 12px 11px 14px; margin-bottom: 8px; border-radius: 12px;
+    background: rgba(255,255,255,.025); border-left: 3px solid var(--line2); transition: background .2s; }
+  .nw:hover { background: rgba(255,255,255,.05); }
+  .nw.bullish { border-left-color: var(--bull); } .nw.bearish { border-left-color: var(--bear); }
+  .nw.dimmed { opacity: .5; }
+  .nw .tt { font-size: 13.5px; font-weight: 500; color: var(--text); }
+  .nw .meta2 { font-size: 11px; color: var(--dim); margin-top: 3px; }
+  .nw .why { font-size: 12px; color: var(--muted); margin-top: 4px; }
+  .more { width: 100%; padding: 10px; border-radius: 12px; border: 1px dashed var(--line2); background: none; color: var(--muted); cursor: pointer; }
+
+  /* ---- record ---- */
+  .rings { display: grid; grid-template-columns: repeat(auto-fit, minmax(58px, 1fr)); gap: 6px; text-align: center; }
+  .ring svg { width: 100%; max-width: 72px; height: auto; display: block; margin: 0 auto 4px; }
+  .ring .arc { transition: stroke-dashoffset 1.2s var(--ease); }
+  .ring .n { font-size: 11.5px; color: var(--muted); font-weight: 600; }
+  .ring .w { font-size: 11px; color: var(--dim); }
+  .streak { display: flex; gap: 5px; flex-wrap: wrap; margin: 18px 0 6px; }
+  .streak i { width: 14px; height: 14px; border-radius: 4px; background: rgba(255,255,255,.08); }
+  .streak i.win { background: var(--bull); } .streak i.loss { background: var(--bear); } .streak i.flat { background: var(--neu); }
+  .streak-l { font-size: 11.5px; color: var(--dim); margin-bottom: 14px; }
+  .hrow { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 10px; padding: 11px 0; border-top: 1px solid var(--line); }
+  .hrow .a { font-weight: 600; font-size: 13.5px; }
+  .hrow .b { font-size: 12px; color: var(--dim); }
+  .tag { font-size: 11px; font-weight: 700; padding: 3px 8px; border-radius: 7px; text-transform: uppercase; letter-spacing: .5px; align-self: center;
+    background: rgba(255,255,255,.06); color: var(--neu); white-space: nowrap; }
+  .tag.win { background: rgba(52,196,139,.14); color: var(--bull); }
+  .tag.loss { background: rgba(240,96,90,.14); color: var(--bear); }
+  .tag.live { background: rgba(227,179,65,.14); color: var(--gold); }
+  .actions { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .btn { padding: 13px 12px; border-radius: 14px; border: 1px solid var(--line2); background: var(--panel2); cursor: pointer; font-size: 13.5px;
+    font-weight: 600; transition: transform .15s var(--ease), border-color .2s, background .2s; }
+  .btn:active { transform: scale(.97); }
+  .btn:hover { border-color: rgba(227,179,65,.6); }
+  .btn.gold { background: linear-gradient(135deg, var(--gold2), var(--gold) 50%, var(--gold-deep)); color: #1a1407; border: 0; }
+  .btn:disabled { opacity: .55; cursor: wait; }
+  details.logbox { margin-top: 14px; font-size: 12.5px; color: var(--muted); }
+  details.logbox summary { cursor: pointer; }
+  .log { font: 11.5px/1.5 ui-monospace, Consolas, monospace; color: var(--dim); white-space: pre-wrap; max-height: 180px; overflow: auto; margin-top: 8px; }
+  .pill { display: inline-block; font-size: 12px; padding: 4px 10px; border-radius: 99px; border: 1px solid var(--line2); color: var(--muted); margin-top: 14px; }
+  .pill.on { color: var(--text); }
+  .muted { color: var(--muted); } .empty { color: var(--dim); font-size: 13px; padding: 6px 0; }
+  .disc { font-size: 11.5px; color: var(--dim); margin: 4px 4px 0; }
+
+  /* ---- skeleton while loading ---- */
+  .skel { height: 14px; border-radius: 7px; margin: 10px 0; background: linear-gradient(90deg, rgba(255,255,255,.04), rgba(255,255,255,.09), rgba(255,255,255,.04));
+    background-size: 200% 100%; animation: shimmer 1.4s linear infinite; }
+  @keyframes shimmer { to { background-position: -200% 0; } }
+
+  /* ---- bottom tab bar (phone) ---- */
+  .tabs { position: fixed; left: 12px; right: 12px; bottom: calc(10px + env(safe-area-inset-bottom)); z-index: 20;
+    display: grid; grid-template-columns: repeat(4, 1fr); padding: 6px; border-radius: 22px;
+    background: rgba(20,20,24,.82); border: 1px solid var(--line2); backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px);
+    box-shadow: 0 10px 40px rgba(0,0,0,.5); max-width: 520px; margin: 0 auto; }
+  .tabs button { border: 0; background: none; padding: 8px 0 6px; border-radius: 16px; cursor: pointer; color: var(--dim);
+    display: grid; justify-items: center; gap: 2px; font-size: 10.5px; font-weight: 600; transition: color .2s, background .25s; }
+  .tabs button svg { width: 22px; height: 22px; transition: transform .3s var(--spring); }
+  .tabs button.on { color: var(--gold); background: rgba(227,179,65,.10); }
+  .tabs button.on svg { transform: translateY(-1px) scale(1.08); }
+  .view { display: none; }
+  .view.on { display: block; animation: fadeview .35s var(--ease); }
+  @keyframes fadeview { from { opacity: 0; transform: translateY(6px); } }
+
+  /* ---- toast ---- */
+  .toast { position: fixed; left: 50%; top: calc(14px + env(safe-area-inset-top)); z-index: 60; transform: translate(-50%, -20px);
+    background: rgba(28,28,32,.95); border: 1px solid rgba(227,179,65,.5); padding: 10px 16px; border-radius: 14px; font-size: 13px;
+    opacity: 0; transition: opacity .25s, transform .35s var(--spring); pointer-events: none; max-width: calc(100vw - 32px);
+    box-shadow: 0 10px 30px rgba(0,0,0,.5); }
+  .toast.show { opacity: 1; transform: translate(-50%, 0); }
+
+  /* ---- lock screen ---- */
+  #lock { display: none; position: fixed; inset: 0; z-index: 50; background: radial-gradient(70% 50% at 50% 30%, rgba(227,179,65,.14), var(--bg) 70%);
+    place-items: center; }
+  #lock form { width: min(330px, 86vw); display: grid; gap: 14px; text-align: center; }
+  #lock .logo { width: 64px; height: 64px; border-radius: 20px; margin: 0 auto 6px; animation: glowpulse 3s ease-in-out infinite; }
+  #lock .logo::after { inset: 17px; }
+  @keyframes glowpulse { 50% { box-shadow: 0 0 46px rgba(227,179,65,.55), inset 0 0 0 1px rgba(255,255,255,.25); } }
+  #lock h1 { font-size: 24px; margin: 0; letter-spacing: -.4px; }
+  #lock input { font: inherit; padding: 15px 16px; border-radius: 14px; border: 1px solid var(--line2); background: rgba(255,255,255,.04);
+    color: inherit; text-align: center; }
+  #lock input:focus { outline: none; border-color: var(--gold); box-shadow: 0 0 0 4px rgba(227,179,65,.15); }
+  #lock p { margin: 0; }
+  #lockerr { color: var(--bear); font-size: 13px; min-height: 18px; }
+
+  /* ---- desktop: everything at once ---- */
+  @media (min-width: 1000px) {
+    .app { padding: 24px 28px 40px; }
+    .tabs { display: none; }
+    .views { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 0 18px; align-items: start; }
+    .view { display: block; }
+    .view[data-view="today"] { grid-row: span 2; }
+    .switch { margin: 0 0 14px; padding: 2px 0; flex-wrap: wrap; overflow: visible; }
+    .ticker { margin: 0 0 18px; }
+    .px { font-size: 26px; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
+    .tape { animation: none; flex-wrap: wrap; }
+  }
+</style>
+</head>
+<body>
+<div id="glow"></div>
+<div class="app">
+  <header class="top">
+    <div class="brand"><span class="logo"></span>
+      <div><div class="bt">Gold Bias</div><div class="sub"><span class="live-dot" id="livedot"></span><span id="sess">Loading…</span><span id="clock"></span></div></div>
+    </div>
+    <div class="pxbox"><div class="px num" id="px">—</div><div class="chg num" id="chg"></div></div>
+    <button class="icon" id="reload" aria-label="Refresh"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg></button>
+  </header>
+  <div class="ticker"><div class="tape num" id="mkts"></div></div>
+  <div class="stalebar" id="stalebar" hidden></div>
+
+  <main class="views">
+    <section class="view" data-view="today">
+      <div class="switch" id="calls"></div>
+      <div class="card hero" id="hero"><div class="skel" style="width:40%"></div><div class="skel" style="height:120px;border-radius:16px"></div><div class="skel"></div></div>
+      <div class="card"><h2>Up next</h2><div class="nexts" id="next"></div></div>
+      <div class="card" id="detail"><div class="skel"></div><div class="skel"></div><div class="skel" style="width:70%"></div></div>
+    </section>
+
+    <section class="view" data-view="levels">
+      <div class="card">
+        <h2>Gold levels <span class="r" id="lvsrc"></span></h2>
+        <div id="chart"></div>
+        <div class="tiles num" id="kv"></div>
+      </div>
+      <div class="card">
+        <h2>Your price alerts <span class="r">private · encrypted</span></h2>
+        <div class="acc num" id="palerts"></div>
+      </div>
+    </section>
+
+    <section class="view" data-view="news">
+      <div class="card">
+        <h2>Red folder · US data <span class="r">ForexFactory</span></h2>
+        <div id="events"></div>
+      </div>
+      <div class="card">
+        <h2>Headlines <span class="r" id="newssrc"></span></h2>
+        <p class="themes" id="themes"></p>
+        <div id="news"></div>
+      </div>
+    </section>
+
+    <section class="view" data-view="record">
+      <div class="card">
+        <h2>Track record <span class="r">live, directional calls</span></h2>
+        <div class="rings num" id="stats"></div>
+        <div class="sub2 muted" id="statsnote" style="font-size:12px;text-align:center;margin-top:6px"></div>
+        <div class="streak" id="streak"></div>
+        <div class="streak-l" id="streakl"></div>
+        <div id="hist" class="num"></div>
+      </div>
+      <div class="card">
+        <h2>Live vs backtest <span class="r">is it holding up?</span></h2>
+        <div class="acc num" id="lvt"></div>
+      </div>
+      <div class="card">
+        <h2>Journal <span class="r">your notes vs results</span></h2>
+        <div class="acc num" id="journal"></div>
+      </div>
+      <div class="card">
+        <h2>System status <span class="r">is it updating?</span></h2>
+        <div class="acc num" id="pipe"></div>
+      </div>
+      <div class="card">
+        <h2>Backtest (in-sample) <span class="r" id="accsrc"></span></h2>
+        <div class="acc num" id="acc"></div>
+      </div>
+      <div class="card">
+        <h2>Run now</h2>
+        <div class="actions">
+          <button class="btn gold" data-run="ny">Run NY call</button>
+          <button class="btn gold" data-run="overnight">Run overnight call</button>
+          <button class="btn gold" data-run="asia">Run Asia call</button>
+          <button class="btn" data-run="sunday">Run Sunday gap</button>
+          <button class="btn" id="refnews" style="grid-column:1/-1">Refresh news (AI)</button>
+        </div>
+        <button class="btn" id="pine" style="width:100%;margin-top:10px">Copy TradingView levels script</button>
+        <button class="btn" id="export" style="width:100%;margin-top:10px">Export calls + notes (spreadsheet)</button>
+        <span class="pill" id="aistat">—</span>
+        <details class="logbox"><summary>Run log</summary><div class="log" id="log"></div></details>
+      </div>
+      <div class="card">
+        <h2>Research in progress <span class="r">untested inputs</span></h2>
+        <div class="acc" id="research"></div>
+      </div>
+      <div class="card">
+        <h2>Recent alerts</h2>
+        <div id="alerts"></div>
+      </div>
+      <div class="card">
+        <h2>Display <span class="r">this device only</span></h2>
+        <div class="sub2">Show times in</div>
+        <div class="seg" id="tzseg"></div>
+        <div class="sub2 muted" style="font-size:12px">Sessions and call times are set in New York time; this only changes how they're shown.
+          Tapping the clock at the top also switches it.</div>
+      </div>
+      <div class="card" id="glosscard">
+        <h2>Terms explained <span class="r">tap any dotted word in the app</span></h2>
+        <div id="gloss"></div>
+      </div>
+      <p class="disc">Personal research tool. Bias calls are a lean for the session, not trade signals or financial advice.
+        Options levels come from delayed GLD options converted to GC prices, not real-time COMEX data.</p>
+    </section>
+  </main>
+</div>
+
+<nav class="tabs" id="tabs">
+  <button data-tab="today"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 15a8 8 0 0 1 16 0"/><path d="M12 15l4-5"/><circle cx="12" cy="15" r="1.5"/></svg>Today</button>
+  <button data-tab="levels"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 17l5-6 4 3 7-8"/><path d="M3 21h18"/></svg>Levels</button>
+  <button data-tab="news"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M7 9h10M7 13h10M7 17h6"/></svg>News</button>
+  <button data-tab="record"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0z"/><path d="M17 5h3a3 3 0 0 1-3 4M7 5H4a3 3 0 0 0 3 4"/></svg>Record</button>
+</nav>
+
+<div class="toast" id="toast"></div>
+<div id="lock">
+  <form id="lockform">
+    <span class="logo"></span>
+    <h1>Gold Bias</h1>
+    <input type="password" id="lockpw" placeholder="App password" autocomplete="current-password" required>
+    <button type="submit" class="btn gold">Unlock</button>
+    <p id="lockerr"></p>
+    <p class="muted" style="font-size:12px">Your data is encrypted. The password stays on this device.</p>
+  </form>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+// Links from news feeds: only plain web links. A "javascript:" link in a feed would otherwise run on tap.
+const safeUrl = u => { try { const x = new URL(String(u)); return /^https?:$/.test(x.protocol) ? x.href : "#"; } catch { return "#"; } };
+const pct = (x, d = 2) => x == null ? "—" : (x >= 0 ? "+" : "") + (x * 100).toFixed(d) + "%";
+const fmt = (x, d = 1) => x == null ? "—" : Number(x).toLocaleString("en-US", {minimumFractionDigits: d, maximumFractionDigits: d});
+const sgn = (x, d = 2) => (x >= 0 ? "+" : "") + Number(x).toFixed(d);
+// ---- times: New York time (the app's clock), your own time zone, or both. The switch is in the header and is
+// remembered on this device only.
+const LOCAL_TZ = (() => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC"; } catch { return "UTC"; } })();
+const LZ = (() => { try { return new Intl.DateTimeFormat("en-US", {timeZone: LOCAL_TZ, timeZoneName: "short"}).formatToParts(new Date())
+  .find(p => p.type === "timeZoneName").value; } catch { return "your time"; } })();
+const SAME_TZ = new Date().toLocaleString("en-US", {timeZone: LOCAL_TZ}) === new Date().toLocaleString("en-US", {timeZone: "America/New_York"});
+let TZM = (() => { try { return localStorage.getItem("tzMode") || "et"; } catch { return "et"; } })();
+const WD = {weekday: "short", hour: "numeric", minute: "2-digit"}, HM = {hour: "numeric", minute: "2-digit"},
+      FULL = {weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit"};
+const inZ = (iso, o, z) => new Date(iso).toLocaleString("en-US", Object.assign({timeZone: z}, o));
+const zoneTag = () => TZM === "local" ? LZ : "ET";
+function zoned(et, me) { return TZM === "local" ? me : TZM === "both" && !SAME_TZ ? et + " · " + me : et; }
+// one moment, labelled with its zone ("Wed 7:35 AM ET", "Wed 8:35 PM GMT+8", or both)
+function when(iso, o = WD) {
+  return iso ? zoned(inZ(iso, o, "America/New_York") + " ET", inZ(iso, o, LOCAL_TZ) + " " + LZ) : "";
+}
+// a session window ("8:00 AM–5:00 PM ET")
+function span(a, b) {
+  const f = z => inZ(a, HM, z) + "–" + inZ(b, HM, z);
+  return zoned(f("America/New_York") + " ET", f(LOCAL_TZ) + " " + LZ);
+}
+const axisT = (iso, o = HM) => inZ(iso, o, TZM === "local" ? LOCAL_TZ : "America/New_York");   // chart axes: one zone
+const tET = iso => when(iso, WD), hmET = iso => when(iso, HM), fullT = iso => when(iso, FULL);
+const dayD = d => new Date(d + "T12:00:00Z").toLocaleDateString("en-US", {timeZone: "UTC", weekday: "short", month: "short", day: "numeric"});
+const LABEL = {ny: "New York session", overnight: "Overnight · Asia + London", asia: "Asia session · first 8 hours of overnight", sunday: "Sunday reopen gap", now: "Live read"};
+const SHORT = {ny: "New York", overnight: "Overnight", asia: "Asia", sunday: "Sunday gap", now: "Live now"};
+const COLOR = {bullish: "var(--bull)", bearish: "var(--bear)", neutral: "var(--neu)"};
+const MOOD = {bullish: "rgba(52,196,139,.16)", bearish: "rgba(240,96,90,.15)", neutral: "rgba(227,179,65,.10)"};
+let S = null, sel = localStorage.getItem("sel") || null, firstPaint = true, lastAngle = 0, shownPx = null, newsAll = false;
+
+// ---- time helpers (New York time)
+function dur(ms) {
+  const m = Math.max(0, Math.round(ms / 60000)), d = Math.floor(m / 1440), h = Math.floor(m % 1440 / 60), mi = m % 60;
+  return d ? `${d}d ${h}h` : h ? `${h}h ${mi}m` : mi ? `${mi}m` : "<1m";
+}
+function etParts(date) {
+  const p = Object.fromEntries(new Intl.DateTimeFormat("en-US", {timeZone: "America/New_York", year: "numeric", month: "numeric",
+    day: "numeric", hour: "numeric", minute: "numeric", weekday: "short", hour12: false}).formatToParts(date).map(x => [x.type, x.value]));
+  return {y: +p.year, m: +p.month, d: +p.day, h: +p.hour % 24, mi: +p.minute, wd: p.weekday};
+}
+function etDate(y, m, d, h, mi) {          // New York wall time -> Date
+  const guess = Date.UTC(y, m - 1, d, h, mi), p = etParts(new Date(guess));
+  return new Date(guess + (guess - Date.UTC(p.y, p.m - 1, p.d, p.h, p.mi)));
+}
+// Calls are made at 07:45 ET (NY, Mon-Fri), 17:30 ET (overnight, Sun-Thu) and for the Sunday gap a 10:00 ET
+// preview plus the final call at 17:15 ET, when the gold tokens have priced most of the weekend.
+function nextCall() {
+  const now = new Date(), slots = [];
+  // The server's list knows exchange holidays; the weekday rules below are only the fallback.
+  const up = (S && S.upcoming || []).map(u => [u.kind, new Date(u.due)]).filter(s => s[1] > now);
+  if (up.length) return up[0];
+  for (let i = 0; i < 8; i++) {
+    const p = etParts(new Date(now.getTime() + i * 864e5)), wd = p.wd;
+    if (wd === "Sun") slots.push(["sunday", etDate(p.y, p.m, p.d, 10, 0)], ["sunday", etDate(p.y, p.m, p.d, 17, 15)]);
+    if (["Mon", "Tue", "Wed", "Thu", "Fri"].includes(wd)) slots.push(["ny", etDate(p.y, p.m, p.d, 7, 45)]);
+    if (["Sun", "Mon", "Tue", "Wed", "Thu"].includes(wd)) slots.push(["overnight", etDate(p.y, p.m, p.d, 17, 30)]);   // + Asia, same time
+  }
+  return slots.filter(s => s[1] > now).sort((a, b) => a[1] - b[1])[0];
+}
+
+// ---- small pieces
+function callStatus(c) {
+  if (!c) return {cls: "", text: ""};
+  if (c.result) return {cls: c.result === "win" ? "win" : c.result === "loss" ? "loss" : "", text: `${c.result}${c.move != null ? " " + pct(c.move) : ""}`};
+  const now = Date.now(), st = new Date(c.start), en = new Date(c.end);
+  if (now < st) return {cls: "soon", text: `starts in <span data-cd="${c.start}">${dur(st - now)}</span>`};
+  if (now < en) return {cls: "live", text: `● live · <span data-cd="${c.end}">${dur(en - now)}</span> left`};
+  return {cls: "", text: "grading…"};
+}
+function resultTag(c) {
+  if (c.result) return `<span class="tag ${c.result.replace(" ", "")}">${esc(c.result)}${c.move != null ? " " + pct(c.move) : ""}</span>`;
+  const now = Date.now();
+  if (now < new Date(c.start)) return `<span class="tag">upcoming</span>`;
+  if (now < new Date(c.end)) return `<span class="tag live">live</span>`;
+  return `<span class="tag">grading</span>`;
+}
+function defaultSel() {
+  const n = S.session.name;
+  if (n === "Weekend") return S.calls.sunday ? "sunday" : S.calls.ny ? "ny" : "now";
+  if (n === "New York") return S.calls.ny ? "ny" : "now";
+  if (n === "Asia") return S.calls.asia ? "asia" : S.calls.overnight ? "overnight" : "now";
+  if (n === "London") return S.calls.overnight ? "overnight" : "now";
+  return "now";
+}
+function combOf(k) { return k === "now" ? S.live.combined : S.calls[k]?.payload.combined; }
+
+// ---- header + ticker
+function renderHeader() {
+  const g = S.markets.gold;
+  if (g) {
+    tweenPx(g.last);
+    $("chg").textContent = `${g.chg1 >= 0 ? "▲" : "▼"} ${pct(g.chg1)}`;
+    $("chg").className = "chg num " + (g.chg1 >= 0 ? "bullish" : "bearish");
+    document.title = `${fmt(g.last)} · Gold Bias`;
+  }
+  $("sess").textContent = S.session.name + (S.session.open ? " session" : "");
+  $("livedot").className = "live-dot" + (S.session.open ? " on" : "");
+  const m = S.markets, it = [["Gold", "gold", 1], ["Silver", "silver", 2], ["DXY", "dxy", 2], ["US 10Y", "tnx", 2], ["VIX", "vix", 1],
+                             ["S&P fut", "es", 0], ["GLD", "gld", 2], ["BTC", "btc", 0]];
+  const row = it.filter(([, k]) => m[k]).map(([n, k, d]) =>
+    `<span>${n}<b>${fmt(m[k].last, d)}</b><span class="${m[k].chg1 >= 0 ? "bullish" : "bearish"}">${pct(m[k].chg1, 1)}</span></span>`).join("");
+  $("mkts").innerHTML = row + row;     // doubled for a seamless loop
+  $("aistat").textContent = S.ai.enabled ? (S.ai.last_error ? S.ai.label + ": " + S.ai.last_error : "AI · " + S.ai.label + " · " + S.ai.model) : "AI off";
+  $("aistat").className = "pill" + (S.ai.enabled && !S.ai.last_error ? " on" : "");
+}
+function tweenPx(to) {
+  const from = shownPx ?? to * .985, t0 = performance.now(), D = shownPx == null ? 900 : 600;
+  shownPx = to;
+  const step = t => {
+    const k = Math.min(1, (t - t0) / D), e = 1 - Math.pow(1 - k, 3);
+    $("px").textContent = fmt(from + (to - from) * e);
+    if (k < 1) requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
+}
+
+// ---- Today
+function renderCalls() {
+  const kinds = ["ny", "overnight", "asia", "now"];
+  if (S.calls.sunday || S.session.name === "Weekend") kinds.unshift("sunday");
+  if (!sel || (sel !== "now" && !S.calls[sel])) sel = defaultSel();
+  $("calls").innerHTML = kinds.map(k => {
+    const comb = combOf(k), c = S.calls[k];
+    const lean = comb ? comb.lean : null;
+    let s = "no call yet";
+    if (k === "now") s = "updates every " + (STATIC ? "15 min" : "90s");
+    else if (c) { const st = callStatus(c); s = st.text.replace(/<[^>]+>/g, ""); }
+    return `<button class="chip-call ${sel === k ? "sel" : ""}" data-k="${k}">
+      <div class="k">${SHORT[k]}</div>
+      <div class="v ${lean || "neutral"}">${lean ? `<i></i>${lean.toUpperCase()}` : "—"}</div>
+      <div class="s">${esc(s)}</div></button>` + (k === "asia" ? londonChip() : "");     // London right after Asia
+  }).join("");
+  document.querySelectorAll(".chip-call").forEach(el => el.onclick = () => {
+    const toLondon = el.dataset.k === "london";
+    sel = toLondon ? "overnight" : el.dataset.k; localStorage.setItem("sel", sel); renderCalls(); renderHero(); renderDetail();
+    if (toLondon) setTimeout(() => { const b = document.querySelector(".blondon"); if (b) b.scrollIntoView({behavior: "smooth", block: "center"}); }, 60);
+  });
+}
+// London tile: no call (none of the tested methods beat always-bullish), just where it stands. Tapping it opens the
+// overnight brief at its London row.
+function londonChip() {
+  const c = S.calls.overnight || S.calls.asia, L = c && londonInfo(c);
+  if (!L) return "";
+  const now = Date.now();
+  const mv = L.move != null ? pct(L.move) : null;
+  const s = now < L.a ? "starts in " + dur(L.a - now)
+    : now < L.b ? (mv ? `live · ${mv}` : `live · ${dur(L.b - now)} left`) : (mv ? `ended · ${mv}` : "ended");
+  return `<button class="chip-call" data-k="london" title="London 02:00–08:00 ET: no call">
+      <div class="k">London</div>
+      <div class="v neutral">NO CALL</div>
+      <div class="s">${esc(s)}</div></button>`;
+}
+
+function gaugeSVG(score) {
+  const ticks = [-1, -.5, 0, .5, 1].map(v => {
+    const a = (v * 90 - 90) * Math.PI / 180, x1 = 150 + Math.cos(a) * 104, y1 = 150 + Math.sin(a) * 104, x2 = 150 + Math.cos(a) * 114, y2 = 150 + Math.sin(a) * 114;
+    return `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="rgba(255,255,255,.25)" stroke-width="2" stroke-linecap="round"/>`;
+  }).join("");
+  return `<svg class="gauge" viewBox="0 0 300 168" aria-hidden="true">
+    <defs><linearGradient id="gg" x1="0" x2="1"><stop offset="0" stop-color="#f0605a"/><stop offset=".5" stop-color="#6b6b73"/><stop offset="1" stop-color="#34c48b"/></linearGradient>
+      <filter id="gl"><feGaussianBlur stdDeviation="6"/></filter></defs>
+    <path d="M40 150 A110 110 0 0 1 260 150" fill="none" stroke="url(#gg)" stroke-width="18" stroke-linecap="round" opacity=".22" filter="url(#gl)"/>
+    <path d="M40 150 A110 110 0 0 1 260 150" fill="none" stroke="url(#gg)" stroke-width="12" stroke-linecap="round"/>
+    ${ticks}
+    <text x="34" y="167" fill="#f0605a" font-size="10.5" font-weight="700" text-anchor="middle" font-family="Inter">BEAR</text>
+    <text x="266" y="167" fill="#34c48b" font-size="10.5" font-weight="700" text-anchor="middle" font-family="Inter">BULL</text>
+    <g class="needle" id="needle" style="transform:rotate(${lastAngle}deg)">
+      <path d="M150 52 L156 150 L144 150 Z" fill="var(--text)"/>
+    </g>
+    <circle cx="150" cy="150" r="13" fill="var(--panel-solid)" stroke="var(--gold)" stroke-width="3"/>
+  </svg>`;
+}
+
+function renderHero() {
+  const k = sel, comb = combOf(k), c = k === "now" ? null : S.calls[k];
+  setMood(comb ? comb.lean : "neutral");
+  if (!comb) {
+    $("hero").innerHTML = `<div class="hero-top"><span class="k">${LABEL[k]}</span></div>
+      ${gaugeSVG(0)}<div class="lean-big neutral" style="font-size:26px;text-shadow:none">No call yet</div>
+      <p class="headline muted">It's made automatically on schedule, or tap Run on the Record tab.</p>`;
+    swing(0); return;
+  }
+  const st = k === "now" ? {cls: "live", text: "● live read"} : callStatus(c);
+  const strength = comb.strength ?? comb.confidence;      // older calls have no separate strength
+  const filled = Math.round(strength * 10);
+  const conf = Array.from({length: 10}, (_, i) => `<i style="${i < filled ? `background:${COLOR[comb.lean]}` : ""}"></i>`).join("");
+  let headline, extra = "";
+  if (k === "now") {
+    const top = [...S.live.votes].sort((a, b) => Math.abs(b.value * b.weight) - Math.abs(a.value * a.weight)).slice(0, 2);
+    headline = "Leaning on " + top.map(v => esc(v.name.split(" (")[0].toLowerCase())).join(" and ");
+    extra = `<div class="meta">Recomputed from current prices · ${tET(S.live.at)}</div>`;
+  } else {
+    headline = esc(c.payload.writeup.headline);
+    const now = Date.now(), s0 = new Date(c.start), e0 = new Date(c.end);
+    if (now >= s0 && now < e0) extra += `<div class="progress"><i data-pg="${c.start}|${c.end}" style="width:${(now - s0) / (e0 - s0) * 100}%"></i></div>
+      <div class="progress-l"><span>${hmET(c.start)}</span><span>${hmET(c.end)}</span></div>`;
+    const gap = comb.gap_points ? ` · gap ≈ ${comb.gap_points} pts` : "";
+    extra += rangeHTML(c);
+    const m = c.payload.meta || {};
+    const flag = m.official === false ? ` · <b class="amber">preview</b>, remade at ${tET(m.due)}`
+      : m.delayed ? ` · <b class="amber">delayed</b>: made after the session started` : "";
+    extra += `<div class="meta">${dayD(c.day)} · made ${tET(c.created)} · gold ${fmt(c.payload.gold_at_call)}${gap}${flag}
+      ${m.model ? ` · model ${esc(m.model.version)}${m.model.frozen ? "" : " (changed)"}` : ""}</div>`;
+    const q = c.payload.inputs;
+    if (q && q.status === "degraded") extra += `<div class="dq">⚠ Made with incomplete data: ${esc(q.text)}.
+      ${Math.round(q.weight_available * 100)}% of the model's inputs were available.</div>`;
+    const rr = S.reruns && S.reruns[k];
+    if (rr) extra += `<div class="rerun">Re-run ${tET(rr.created)}: <b class="${rr.lean}">${rr.lean.toUpperCase()}</b> (${sgn(rr.score)})
+      <span>Not graded. The ${tET(c.created)} call above is the one that counts.</span></div>`;
+  }
+  $("hero").innerHTML = `<div class="hero-top"><span class="k">${LABEL[k]}</span><span class="status ${st.cls}">${st.text}</span></div>
+    ${gaugeSVG(comb.score)}
+    <div class="lean-big ${comb.lean}">${comb.lean.toUpperCase()}</div>
+    <div class="lean-meta num">score ${sgn(comb.score)} · ${comb.grade ? comb.grade + " call" : Math.round(comb.confidence * 100) + "% confidence"}</div>
+    <div class="conf">${conf}</div>
+    ${testedHTML(comb)}
+    <p class="headline">${headline}</p>${extra}`;
+  swing(Math.max(-1, Math.min(1, comb.score)) * 90);
+}
+// Expected range (ranges.py): how far gold is likely to move this session, with where it is now / where it ended.
+function rangeHTML(c) {
+  const r = c.payload.range;
+  if (!r) return "";
+  const center = c.ref_price || r.center, lo = center - r.half, hi = center + r.half;
+  const graded = r.inside != null && c.end_price;
+  const live = S.markets && S.markets.gold ? S.markets.gold.last : null;
+  const started = Date.now() >= new Date(c.start);
+  const px = graded ? c.end_price : started ? live : null;
+  const a = lo - r.half * .6, b = hi + r.half * .6, P = v => Math.max(1, Math.min(99, (v - a) / (b - a) * 100));
+  const status = graded ? (r.inside ? `<span class="rng-s in">✓ stayed inside · ${sgn(r.moved, 0)}</span>`
+                                    : `<span class="rng-s out">moved ${sgn(r.moved, 0)} · beyond the range</span>`)
+    : px != null ? `<span class="rng-s ${Math.abs(px - center) <= r.half ? "in" : "out"}">now ${sgn(px - center, 0)} from ${fmt(center, 0)}</span>` : "";
+  const cov = r.tested_coverage ? Math.round(r.tested_coverage * 100) : 70;
+  const volNote = r.vol_stale ? `<div class="rng-l" style="text-align:center;height:auto;color:var(--amber)">Volatility index is from ${esc(r.gvz_date)}, older than usual</div>` : "";
+  return `<div class="rng" title="Sized from gold's volatility index (GVZ ${r.gvz}). In testing, ${cov}% of sessions closed inside a range like this. It's about size, not direction.">
+    <div class="rng-h"><span>Expected range</span><b class="num">±${fmt(r.half, 0)}</b>${status}</div>
+    <div class="rng-t"><u style="left:${P(lo)}%;width:${P(hi) - P(lo)}%"></u><s style="left:${P(center)}%"></s>${px != null ? `<i style="left:${P(px)}%"></i>` : ""}</div>
+    <div class="rng-l num"><span style="left:${P(lo)}%">${fmt(lo, 0)}</span><span style="left:${P(hi)}%">${fmt(hi, 0)}</span></div>
+    ${r.widened_for ? `<div class="rng-l" style="text-align:center;height:auto;margin-top:2px">Widened ×1.5 for ${esc(r.widened_for.join(", "))}</div>` : ""}${volNote}</div>`;
+}
+// How often calls like this one were right when the model was tested (model_stats.json via engine.rate).
+function testedHTML(comb) {
+  if (!("grade" in comb) || comb.lean === "neutral") return "";
+  const t = comb.tested;
+  if (!t) return `<div class="tested untested">Not backtested · no price history for this call type</div>`;
+  // A historical hit rate from the same data the model was chosen on, not a probability for this call.
+  const p = Math.round(t.hit * 100);
+  if (t.subset === "sunday_evening") {
+    const ab = t.always_bullish != null ? Math.round(t.always_bullish * 100) : null;
+    return `<div class="tested meh" title="Sunday-evening sessions follow the weekend gap. In the backtest this model had no edge on them.">
+      <b>${p}%</b> in backtest (in-sample) · Sunday-evening ${SHORT[t.model] ? SHORT[t.model].toLowerCase() : ""} calls (${t.n})
+      ${ab != null && ab >= p ? `<span style="display:block;color:var(--amber);font-size:11.5px">No edge on Sunday evenings: always bullish got ${ab}%</span>` : ""}</div>`;
+  }
+  return `<div class="tested ok" title="How often ${comb.grade} calls like this were right in the backtest. The model was chosen on that same data, so this is likely optimistic. It is not a probability for this call.">
+    <b>${p}%</b> in backtest (in-sample) · ${comb.grade} ${SHORT[t.model] ? SHORT[t.model].toLowerCase() : ""} calls (${t.n})</div>`;
+}
+function swing(angle) {
+  requestAnimationFrame(() => requestAnimationFrame(() => { const n = $("needle"); if (n) n.style.transform = `rotate(${angle}deg)`; lastAngle = angle; }));
+}
+function setMood(lean) { document.documentElement.style.setProperty("--mood", MOOD[lean] || MOOD.neutral); }
+
+function renderNext() {
+  const nc = nextCall();
+  const up = S.events.filter(e => !e.past && new Date(e.time) > new Date()).sort((a, b) => new Date(a.time) - new Date(b.time));
+  const ev = up.find(e => e.impact === "High") || up[0];
+  $("next").innerHTML = `
+    <div class="nx"><div class="k">Next call</div><div class="t num" data-cd="${nc[1].toISOString()}">${dur(nc[1] - new Date())}</div>
+      <div class="d">${nc[0] === "overnight" ? "Overnight + Asia" : SHORT[nc[0]]} · ${tET(nc[1].toISOString())}</div></div>
+    <div class="nx"><div class="k">Next data</div>${ev ? `<div class="t num" data-cd="${ev.time}">${dur(new Date(ev.time) - new Date())}</div>
+      <div class="d">${esc(ev.title)}</div>` : `<div class="t">—</div><div class="d">Calendar posts at the weekend</div>`}</div>`;
+}
+
+// ---- Session brief: the call laid out as lean -> read -> conviction -> why / against / what would change it.
+// Everything comes from the call itself (votes, write-up, range, events, backtest record); nothing new is predicted.
+const BRIEF_TITLE = {ny: "New York session", overnight: "Overnight session", asia: "Asia session", sunday: "Sunday reopen"};
+const ARROW = {bullish: "↗", bearish: "↘", neutral: "→"};
+// A graded session where the backup price source gives a different result: worth a manual look (the grade stands).
+function crossFlag(b, move) {
+  if (!b || b.same_result || b.gap < 0.002 || move == null) return "";
+  return `Check this grade: gold futures (Yahoo) moved ${pct(move)}, the ${b.source} token ${pct(b.move)}`;
+}
+function briefOf(c) {
+  const p = c.payload, comb = p.combined, w = p.writeup || {}, lean = comb.lean, sgnL = lean === "bullish" ? 1 : lean === "bearish" ? -1 : 0;
+  const t = comb.tested, M = (S.model && S.model.models) || {}, mm = t ? M[t.model] : null;
+  const pc = x => Math.round(x * 100) + "%";
+  const ab = mm && mm.honest ? mm.honest.always_bullish_same : null;
+  let conv, note;
+  if (lean === "neutral") { conv = "No clear lean"; note = "The factors roughly cancel out, so no direction is called."; }
+  else if (t && t.subset === "sunday_evening") {
+    conv = "No tested edge";
+    note = `Sunday-evening calls like this were right ${pc(t.hit)} in the backtest (in-sample, ${t.n} sessions)${t.always_bullish != null ? `, vs ${pc(t.always_bullish)} for always bullish` : ""}.`;
+  } else if (!t || !comb.grade) {
+    conv = "Not rated"; note = "No backtest record is attached to this call (made before ratings were added, or untested).";
+  } else {
+    conv = comb.grade === "strong" ? "Higher conviction" : "Low conviction";
+    note = `${comb.grade[0].toUpperCase() + comb.grade.slice(1)} ${SHORT[t.model].toLowerCase()} calls were right ${pc(t.hit)} in the backtest (in-sample, ${t.n} calls)${ab != null ? `; always bullish got ${pc(ab)} on the same sessions` : ""}. A track record, not a probability.`;
+  }
+  const impact = v => Math.abs(v.value * v.weight);
+  const votes = [...p.votes].sort((a, b) => impact(b) - impact(a));
+  const pro = sgnL ? votes.filter(v => v.value * sgnL > 0.05) : votes.slice(0, 3);
+  const con = sgnL ? votes.filter(v => v.value * sgnL < -0.05) : [];
+  const r = p.range, m = p.meta || {};
+  const why = [
+    c.kind === "sunday" ? `Graded from Friday's 17:00 close to Sunday 19:00 ET, an hour after the reopen.`
+                        : `Graded ${span(c.start, c.end)}, from the first price at the session start.`,
+    r ? `Expected move ±${fmt(r.half, 0)} (${fmt(r.lo, 0)}–${fmt(r.hi, 0)})${r.widened_for ? `, widened for ${r.widened_for.join(", ")}` : ""}. That's size, not direction.` : "",
+    (p.events || []).length ? `Scheduled US data inside the window: ${p.events.slice(0, 4).map(e => `${e.title} ${e.time.slice(11, 16)} (${e.impact})`).join("; ")}.` : "No major scheduled US data inside the window.",
+    ...pro.slice(0, 3).map(v => `${v.name}: ${v.reason}`)].filter(Boolean);
+  const against = con.length ? con.slice(0, 3).map(v => `${v.name}: ${v.reason}`)
+    : [sgnL ? "Nothing in the model argued the other way. The main risks are what it can't see: surprises in the data and the news." : "Votes split both ways; see all factors."];
+  const change = [...(w.watch || [])];
+  if (r && sgnL) change.push(`A move well beyond the expected range (${sgnL > 0 ? `below ${fmt(r.lo, 0)}` : `above ${fmt(r.hi, 0)}`}) would mean the session is going against the call harder than usual.`);
+  const q = p.inputs, g = p.grade || {};
+  const outcome = c.result && c.result !== "unofficial" && c.result !== "no data"
+    ? `Result: ${c.result.toUpperCase()}${c.move != null ? " " + pct(c.move) : ""}${c.ref_price ? ` · gold ${fmt(c.ref_price)} → ${fmt(c.end_price)}` : ""}`
+      + (r && r.inside != null ? ` · ${r.inside ? "stayed inside" : "moved beyond"} the expected range` : "")
+      + (g.thin ? " · thin session" : "") : "";
+  return {lean, conv, note, summary: w.summary || "", cutoff: m.created || c.created, why, against, change, outcome,
+          data: q ? (q.status === "ok" ? "All inputs present and fresh." : `Incomplete data: ${q.text}.`) : "",
+          flags: [p.session_note || "", m.official === false ? `Preview: remade at ${tET(m.due)}` : "",
+                  m.delayed ? "Delayed: made after the session started" : "",
+                  crossFlag((p.grade || {}).backup, (p.grade || {}).move)].filter(Boolean)};
+}
+function briefText(c) {
+  const b = briefOf(c), L = [];
+  L.push(`${BRIEF_TITLE[c.kind].toUpperCase()} BRIEF · GOLD (GC) · ${dayD(c.day)}`);
+  L.push(`${b.lean.toUpperCase()}: ${b.conv}`, b.note, "", b.summary, "", `Evidence cutoff: ${fullT(b.cutoff)}`);
+  if (b.outcome) L.push(b.outcome);
+  if (b.flags.length) L.push(b.flags.join(" · "));
+  L.push("", "Why this window:", ...b.why.map(x => "- " + x), "", "Opposing case:", ...b.against.map(x => "- " + x));
+  if (b.change.length) L.push("", "What would change it:", ...b.change.map(x => "- " + x));
+  if (b.data) L.push("", b.data);
+  const lon = londonInfo(c);
+  if (lon) L.push("", `London (${lon.when}): ${lon.text} ${lon.status}`);
+  const n = NOTES && NOTES[noteKey(c)];
+  if (n) L.push("", `My notes (${fullT(n.at)})${n.tag ? " · " + TAGS[n.tag] : ""}:`, n.text);
+  L.push("", "Bias only, not trading advice. Backtest rates are in-sample.");
+  return L.join("\n");
+}
+// ---- Journal notes: one encrypted blob of {"kind:day": {text, at}} on the trigger worker (/notes). Encrypted here with
+// the app password (same format as the published data) and signed like the Run buttons; the worker only holds ciphertext.
+let NOTES = null, notesLoading = false;
+const notesUrl = () => STATE_URL ? STATE_URL.replace(/\/state$/, "/notes") : "";   // a function: STATE_URL is declared further down
+const b64enc = u => { let s = ""; for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode(...u.subarray(i, i + 0x8000)); return btoa(s); };
+async function encryptBlob(obj, pw) {
+  const te = new TextEncoder(), salt = crypto.getRandomValues(new Uint8Array(16)), iv = crypto.getRandomValues(new Uint8Array(12));
+  const base = await crypto.subtle.importKey("raw", te.encode(pw), "PBKDF2", false, ["deriveKey"]);
+  const key = await crypto.subtle.deriveKey({name: "PBKDF2", salt, iterations: 600000, hash: "SHA-256"}, base,
+                                            {name: "AES-GCM", length: 256}, false, ["encrypt"]);
+  const ct = new Uint8Array(await crypto.subtle.encrypt({name: "AES-GCM", iv}, key, te.encode(JSON.stringify(obj))));
+  return JSON.stringify({v: 1, kdf: "pbkdf2-sha256", rounds: 600000, salt: b64enc(salt), iv: b64enc(iv), ct: b64enc(ct)});
+}
+async function loadNotes(force, strict) {
+  if (NOTES && !force) return NOTES;
+  if (strict) return NOTES = await fetchNotes();     // saving: a failed read must stop the save, never upload {}
+  try { NOTES = await fetchNotes(); } catch { NOTES = NOTES || {}; }
+  return NOTES;
+}
+async function fetchNotes() {
+  if (!STATIC) { const r = await fetch("/api/notes"); if (!r.ok) throw new Error(r.status); return r.json(); }
+  if (!notesUrl()) return {};
+  const r = await fetch(notesUrl(), {cache: "no-store"});
+  if (r.status === 404) return {};
+  if (!r.ok) throw new Error(r.status);
+  return decryptBlob(await r.text(), localStorage.getItem("gb_pw"));
+}
+const TAGS = {followed: "Followed", skipped: "Skipped", against: "Went against"};
+async function saveNote(key, text, tag) {
+  await updateNotes(notes => {
+    if (text.trim() || tag) notes[key] = {text: text.trim(), tag: tag || null, at: new Date().toISOString()};
+    else delete notes[key];
+  });
+}
+// Re-read the latest copy, apply one change, encrypt, sign and upload (so another device's edits survive).
+async function updateNotes(change) {
+  const notes = JSON.parse(JSON.stringify(await loadNotes(true, true)));
+  change(notes);
+  if (!STATIC) {
+    const r = await fetch("/api/notes", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(notes)});
+    if (!r.ok) throw new Error(r.status);
+  } else {
+    const pw = localStorage.getItem("gb_pw"), te = new TextEncoder(), blob = await encryptBlob(notes, pw), ts = Date.now();
+    const runKey = toHex(await crypto.subtle.digest("SHA-256", te.encode("gold-bias-run:" + pw)));
+    const k = await crypto.subtle.importKey("raw", te.encode(runKey), {name: "HMAC", hash: "SHA-256"}, false, ["sign"]);
+    const bodyHash = toHex(await crypto.subtle.digest("SHA-256", te.encode(blob)));
+    const sig = toHex(await crypto.subtle.sign("HMAC", k, te.encode(`notes|${ts}|${bodyHash}`)));
+    const r = await fetch(notesUrl(), {method: "POST", headers: {"X-GB-TS": String(ts), "X-GB-SIG": sig}, body: blob});
+    if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || r.status);
+  }
+  NOTES = notes;
+}
+const noteKey = c => `${c.kind}:${c.day}`;
+function noteHTML(c) {
+  if (!NOTES) {
+    if (!notesLoading) { notesLoading = true; loadNotes().then(() => { notesLoading = false; renderDetail(); }); }
+    return `<div class="bnote"><div class="bcut">Loading your notes…</div></div>`;
+  }
+  const n = NOTES[noteKey(c)], tag = n && n.tag;
+  return `<div class="bnote"><div class="bk2">Your notes <span>private · encrypted</span></div>
+    <div class="btags" id="notetags" data-tag="${esc(tag || "")}">${Object.entries(TAGS).map(([k, v]) =>
+      `<button type="button" data-tag="${k}" class="${tag === k ? "on" : ""}">${v}</button>`).join("")}</div>
+    <textarea id="note" data-key="${esc(noteKey(c))}" rows="3" placeholder="What did you do with this call, and why?">${esc(n ? n.text : "")}</textarea>
+    <div class="bnrow"><span id="notestat" class="bcut">${n ? "Saved " + fullT(n.at) : ""}</span>
+      <button class="more" id="savenote" type="button">Save note</button></div></div>`;
+}
+
+// ---- Your price alerts (Levels tab): kept in the encrypted notes under "__alerts__"; each cloud run checks them
+// against every 15-minute high and low since you set them, and sends a notification once when gold gets there.
+function renderPriceAlerts() {
+  const box = $("palerts");
+  if (!box) return;
+  if (!NOTES) { loadNotes().then(renderPriceAlerts); box.innerHTML = `<p class="empty">Loading…</p>`; return; }
+  const list = NOTES.__alerts__ || [], hit = (S && S.price_alerts_hit) || {};
+  const px = S && S.markets && S.markets.gold ? S.markets.gold.last : null;
+  box.innerHTML = `<div class="paform"><input id="paprice" type="number" inputmode="decimal" step="0.1" placeholder="Price, e.g. ${px ? fmt(Math.round(px / 10) * 10 + 20, 0).replace(",", "") : "3700"}">
+      <input id="panote" type="text" maxlength="120" placeholder="Note (optional)"><button class="more" id="paadd" type="button">Add alert</button></div>
+    ${list.length ? list.slice().reverse().map(a => `<div class="hrow"><div>
+        <div class="a">${a.dir === "above" ? "↗ above" : "↘ below"} ${fmt(a.price, 1)}</div>
+        <div class="b">${hit[a.id] ? `<b style="color:var(--gold)">Reached ${tET(hit[a.id])}</b>` : "Waiting"} · set ${tET(a.created)}${a.note ? " · " + esc(a.note) : ""}</div></div>
+        <button class="more padel" type="button" data-id="${esc(a.id)}" style="width:auto;margin:0;padding:6px 12px">Remove</button></div>`).join("")
+      : `<p class="empty">No alerts yet. Checked every cloud run (about every 15 minutes) against the highs and lows since you set it.</p>`}`;
+  $("paadd").onclick = async () => {
+    const price = parseFloat($("paprice").value);
+    if (!(price > 0)) return toast("Enter a price");
+    const dir = px && price < px ? "below" : "above";
+    const btn = $("paadd"); btn.disabled = true;
+    try {
+      await updateNotes(n => { (n.__alerts__ = n.__alerts__ || []).push({id: Math.random().toString(36).slice(2, 10), price, dir,
+        created: new Date().toISOString(), note: $("panote").value.trim()}); });
+      toast(`Alert set: gold ${dir} ${fmt(price, 1)}`); renderPriceAlerts();
+    } catch (e) { btn.disabled = false; toast("Couldn't save the alert: " + e.message); }
+  };
+  box.querySelectorAll(".padel").forEach(b => b.onclick = async () => {
+    try { await updateNotes(n => { n.__alerts__ = (n.__alerts__ || []).filter(a => a.id !== b.dataset.id); }); renderPriceAlerts(); }
+    catch (e) { toast("Couldn't remove it: " + e.message); }
+  });
+}
+
+// ---- Export: every official call with its result, plus your journal notes, as a spreadsheet (CSV).
+async function exportCSV() {
+  let rows;
+  try {
+    if (!STATIC) rows = await (await fetch("/api/export")).json();
+    else {
+      const r = await fetch("export.enc?t=" + Date.now(), {cache: "no-store"});
+      if (!r.ok) throw new Error(r.status === 404 ? "not published yet" : r.status);
+      rows = await decryptBlob(await r.text(), localStorage.getItem("gb_pw"));
+    }
+  } catch (e) { return toast("Export unavailable: " + e.message); }
+  const notes = await loadNotes();
+  rows = rows.map(r => { const n = notes[`${r.kind}:${r.day}`] || {}; return {...r, my_tag: n.tag ? TAGS[n.tag] : "", my_note: n.text || ""}; });
+  if (!rows.length) return toast("No graded calls to export yet");
+  const cols = Object.keys(rows[0]);
+  const cell = v => { const s = v == null ? "" : String(v); return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
+  const csv = [cols.join(","), ...rows.map(r => cols.map(c => cell(r[c])).join(","))].join("\n");
+  const name = `gold-bias-${new Date().toISOString().slice(0, 10)}.csv`;
+  if (window.GoldBiasApp && GoldBiasApp.shareText) { GoldBiasApp.shareText(name, csv); return; }   // phone: share sheet
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([csv], {type: "text/csv"})); a.download = name;
+  document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+  toast(`Exported ${rows.length} calls`);
+}
+
+// Session replay: the graded session's 15-minute path against its expected range and the options walls.
+function replayHTML(c) {
+  const p = c.payload, path = p.path;
+  if (!path || !path.c || path.c.length < 2) return "";
+  const r = p.range, ref = path.ref, half = r ? r.half : null;
+  const lv = p.walls || p.levels || {};
+  const walls = [["Call wall", lv.call_wall, "var(--bull)"], ["Put wall", lv.put_wall, "var(--bear)"], ["Gamma flip", lv.gamma_flip, "var(--amber)"]]
+    .filter(w => w[1] && Math.abs(w[1] - ref) < (half || ref * 0.01) * 2.2);
+  const vals = path.c.concat([path.hi, path.lo, ref], half ? [ref + half, ref - half] : [], walls.map(w => w[1]));
+  let lo = Math.min(...vals), hi = Math.max(...vals); const pad = (hi - lo) * .08 || 5; lo -= pad; hi += pad;
+  const W = 340, H = 130, L = 4, R = 76, T = 8, B = 16;
+  const X = i => L + i / (path.c.length - 1) * (W - L - R), Y = v => T + (hi - v) / (hi - lo) * (H - T - B);
+  let svg = "";
+  if (half) svg += `<rect x="${L}" y="${Y(ref + half)}" width="${W - L - R}" height="${Y(ref - half) - Y(ref + half)}" fill="rgba(227,179,65,.10)" stroke="rgba(227,179,65,.35)" rx="4"/>`;
+  svg += `<line x1="${L}" x2="${W - R}" y1="${Y(ref)}" y2="${Y(ref)}" stroke="var(--dim)" stroke-dasharray="3 3"/>`;
+  for (const [n, v, col] of walls) svg += `<line x1="${L}" x2="${W - R}" y1="${Y(v)}" y2="${Y(v)}" stroke="${col}" stroke-width="1" opacity=".75"/>
+    <text x="${W - R + 4}" y="${Y(v) + 3}" fill="${col}" font-size="9.5">${n.split(" ")[0]} ${fmt(v, 0)}</text>`;
+  const col = c.result === "win" ? "var(--bull)" : c.result === "loss" ? "var(--bear)" : "var(--gold)";
+  svg += `<polyline points="${path.c.map((v, i) => `${X(i).toFixed(1)},${Y(v).toFixed(1)}`).join(" ")}" fill="none" stroke="${col}" stroke-width="2" stroke-linejoin="round"/>`;
+  if (half) svg += `<text x="${L + 4}" y="${Y(ref + half) + 11}" fill="var(--muted)" font-size="9.5">range +${fmt(half, 0)}</text>
+    <text x="${L + 4}" y="${Y(ref - half) - 4}" fill="var(--muted)" font-size="9.5">−${fmt(half, 0)}</text>`;
+  svg += `<text x="${L}" y="${H - 3}" fill="var(--dim)" font-size="9.5">${axisT(path.t0)}</text>
+    <text x="${W - R}" y="${H - 3}" fill="var(--dim)" font-size="9.5" text-anchor="end">${axisT(c.end)} ${zoneTag()}</text>`;
+  return `<div class="replay"><div class="bcut">How the session played out: gold from ${fmt(ref)} (dashed), expected range shaded</div>
+    <svg viewBox="0 0 ${W} ${H}" class="num" role="img" aria-label="Session price path">${svg}</svg></div>`;
+}
+
+// ---- London (02:00–08:00 ET), the second half of the overnight session. There is NO London call: 9 pre-declared
+// ways of calling it were tested and none beat always-bullish in both halves (research/CANDIDATES.md). The brief
+// only shows the window, that base rate, and how gold has moved in it (from the chart data the app already has).
+const LONDON_UP = 0.56;            // share of London sessions gold rose in, 2 years of hourly data (in-sample)
+function londonInfo(c) {
+  if (c.kind !== "overnight" && c.kind !== "asia") return null;
+  const H = 3600e3, a = new Date(new Date(c.kind === "asia" ? c.end : c.start).getTime() + (c.kind === "asia" ? 0 : 8 * H));
+  const b = new Date(a.getTime() + 6 * H), now = Date.now();
+  const pts = ((S && S.series) || []).map(p => [new Date(p.t).getTime(), p.c]);
+  const before = pts.filter(p => p[0] < a.getTime()), inside = pts.filter(p => p[0] >= a.getTime() && p[0] < b.getTime());
+  let move = null;
+  if (before.length && inside.length && before[before.length - 1][0] >= a.getTime() - 2 * H) {
+    const ref = before[before.length - 1][1];                // close of the bar just before 02:00 ≈ London's open
+    move = inside[inside.length - 1][1] / ref - 1;
+  }
+  const status = now < a.getTime() ? `Starts ${tET(a.toISOString())}.`
+    : move == null ? (now < b.getTime() ? "Under way." : "Ended.")
+    : now < b.getTime() ? `So far: gold ${pct(move)} since the London open.` : `Gold moved ${pct(move)} in London.`;
+  return {when: span(a.toISOString(), b.toISOString()), move, status, a: a.getTime(), b: b.getTime(),
+          text: `No call. None of the 9 ways tested beat simply saying "bullish": gold rose in about ${Math.round(LONDON_UP * 100)}% of London sessions over 2 years (in-sample).`};
+}
+function londonHTML(c) {
+  const L = londonInfo(c);
+  if (!L) return "";
+  return `<div class="bconv blondon" style="margin-top:10px"><b>London · ${esc(L.when)}</b>
+    <span>${esc(L.text)} <b${L.move == null ? "" : ` style="color:${L.move >= 0 ? "var(--bull)" : "var(--bear)"}"`}>${esc(L.status)}</b></span></div>`;
+}
+function renderBrief(c) {
+  const b = briefOf(c), st = callStatus(c), wp = c.payload.writeup_pending;
+  const sec = (n, title, items, open) => `<details class="bsec"${open ? " open" : ""}><summary><span class="bn">0${n}</span>${title}</summary>
+    <ul class="watch">${items.map(x => `<li>${esc(x)}</li>`).join("")}</ul></details>`;
+  return `<div class="brief ${b.lean}">
+    <div class="bk">${esc(BRIEF_TITLE[c.kind])} · Gold (GC)</div>
+    <div class="bmeta"><span>${dayD(c.day)} · ${c.kind === "sunday" ? "Fri 17:00 → Sun 19:00 ET" : span(c.start, c.end)}</span>
+      <span class="status ${st.cls}">${st.text}</span></div>
+    <div class="blean ${b.lean}"><span>${ARROW[b.lean]}</span>${b.lean[0].toUpperCase() + b.lean.slice(1)}</div>
+    <p class="summary">${wp ? `<span class="muted">${esc(b.summary)} (AI write-up on the way…)</span>` : esc(b.summary)}</p>
+    <div class="bconv"><b>${esc(b.conv)}</b><span>${esc(b.note)}</span></div>
+    <div class="bcut">Evidence cutoff ${fullT(b.cutoff)}${b.flags.length ? ` · <b class="amber">${esc(b.flags.join(" · "))}</b>` : ""}</div>
+    ${b.outcome ? `<div class="bout ${c.result}">${esc(b.outcome)}</div>` : ""}
+    ${replayHTML(c)}
+    ${londonHTML(c)}
+    ${sec(1, "Why this window", b.why, false)}${sec(2, "Opposing case", b.against, false)}${b.change.length ? sec(3, "What would change it", b.change, false) : ""}
+    ${b.data ? `<div class="bcut" style="margin-top:10px">${esc(b.data)}</div>` : ""}
+    ${noteHTML(c)}
+    <button class="more" id="copybrief" type="button">Copy brief</button></div>`;
+}
+
+// ---- Past briefs: briefs.enc (or /api/briefs) holds recent official calls; loaded only when you look back.
+let BRIEFS = null, shownBrief = null;
+const briefPick = {};                       // kind -> day being viewed (absent = latest)
+async function loadBriefs(quiet) {
+  if (BRIEFS) return BRIEFS;
+  try {
+    if (!STATIC) BRIEFS = await (await fetch("/api/briefs")).json();
+    else {
+      const r = await fetch("briefs.enc?t=" + Date.now(), {cache: "no-store"});
+      if (!r.ok) throw new Error(r.status);
+      BRIEFS = await decryptBlob(await r.text(), localStorage.getItem("gb_pw"));
+    }
+  } catch { BRIEFS = []; if (!quiet) toast("Past briefs aren't available yet"); }
+  return BRIEFS;
+}
+
+// ---- Journal review (Record tab): your notes next to how each call turned out.
+let journalFilter = "all", journalLoading = false;
+function renderJournal() {
+  const box = $("journal");
+  if (!box) return;
+  if (!NOTES || !BRIEFS) {
+    if (!journalLoading) { journalLoading = true; Promise.all([loadNotes(), loadBriefs(true)]).then(() => { journalLoading = false; renderJournal(); }); }
+    box.innerHTML = `<p class="empty">Loading your journal…</p>`; return;
+  }
+  const calls = {};
+  for (const c of [...BRIEFS, ...Object.values(S.calls).filter(Boolean)]) calls[noteKey(c)] = c;
+  const rows = Object.entries(NOTES).filter(([k]) => !k.startsWith("__")).map(([k, n]) => ({k, n, c: calls[k]}))
+    .sort((a, b) => (b.c ? new Date(b.c.start) : 0) - (a.c ? new Date(a.c.start) : 0) || (b.n.at > a.n.at ? 1 : -1));
+  if (!rows.length) { box.innerHTML = `<p class="empty">No notes yet. Add one on any brief (Today tab), and tag whether you followed or skipped the call.</p>`; return; }
+  // Were the calls you followed right more often than the ones you skipped? (directional calls only)
+  const stat = tag => { const g = rows.filter(r => r.n.tag === tag && r.c && ["win", "loss"].includes(r.c.result) && r.c.lean !== "neutral");
+    return {n: g.length, w: g.filter(r => r.c.result === "win").length}; };
+  const s = Object.fromEntries(Object.keys(TAGS).map(t => [t, stat(t)]));
+  const line = t => s[t].n ? `${TAGS[t]}: call right ${s[t].w} of ${s[t].n}` : "";
+  const sum = Object.keys(TAGS).map(line).filter(Boolean).join(" · ");
+  const shown = rows.filter(r => journalFilter === "all" || (journalFilter === "untagged" ? !r.n.tag : r.n.tag === journalFilter));
+  box.innerHTML = `<div class="btags" id="jfilter">${[["all", "All"], ...Object.entries(TAGS), ["untagged", "Untagged"]].map(([k, v]) =>
+      `<button type="button" data-f="${k}" class="${journalFilter === k ? "on" : ""}">${v}</button>`).join("")}</div>
+    ${sum ? `<div class="sub2" style="margin:6px 0 4px">${esc(sum)}${rows.length < 30 ? " · too few to judge yet" : ""}</div>` : ""}
+    ${shown.map(({k, n, c}) => `<div class="hrow"><div>
+      <div class="a">${c ? `${SHORT[c.kind]} · <span class="${c.lean}">${c.lean}</span> · ${dayD(c.day)}` : esc(k)}${n.tag ? ` · <b>${TAGS[n.tag]}</b>` : ""}</div>
+      <div class="b" style="white-space:pre-line">${esc(n.text || "")}</div></div>${c ? resultTag(c) : ""}</div>`).join("") || `<p class="empty">Nothing in this filter.</p>`}`;
+  box.querySelectorAll("[data-f]").forEach(b => b.onclick = () => { journalFilter = b.dataset.f; renderJournal(); });
+}
+function briefList(kind) {
+  const latest = S.calls[kind], seen = new Set(), out = [];
+  for (const c of [latest, ...(BRIEFS || []).filter(b => b.kind === kind)]) {
+    if (c && !seen.has(c.day)) { seen.add(c.day); out.push(c); }
+  }
+  return out.sort((a, b) => new Date(b.start) - new Date(a.start));
+}
+async function stepBrief(dir) {
+  if (dir === 0) { delete briefPick[sel]; renderDetail(); return; }
+  if (!BRIEFS) await loadBriefs();
+  const list = briefList(sel), i = Math.max(0, list.findIndex(c => c.day === briefPick[sel]));
+  const j = Math.min(list.length - 1, Math.max(0, i + (dir < 0 ? 1 : -1)));
+  if (j === i && dir < 0) toast("No older briefs yet");
+  if (j === 0) delete briefPick[sel]; else briefPick[sel] = list[j].day;
+  renderDetail();
+}
+function pickerHTML(list, i) {
+  const c = list[i];
+  return `<div class="bpick"><button type="button" data-bp="-1" aria-label="Older brief">‹</button>
+    <span>${dayD(c.day)}${i === 0 ? " · latest" : ""}</span>
+    <button type="button" data-bp="1" aria-label="Newer brief" ${i === 0 ? "disabled" : ""}>›</button>
+    ${i > 0 ? `<button type="button" class="bplatest" data-bp="0">Latest</button>` : ""}</div>`;
+}
+
+function renderDetail() {
+  // Keep a note being typed when the page refreshes its data in the background.
+  const nt = $("note"), draft = nt && nt.dataset.dirty
+    ? {key: nt.dataset.key, val: nt.value, tag: ($("notetags") || {dataset: {}}).dataset.tag} : null;
+  let votes, body = "";
+  if (sel === "now") {
+    votes = S.live.votes;
+    body = `<p class="summary muted">The live read is recomputed from current prices ${STATIC ? "every 15 minutes" : "every 90 seconds"}; news uses the last AI read.</p>`;
+  } else {
+    if (!S.calls[sel]) { $("detail").innerHTML = `<h2>The read</h2><p class="empty">No call yet.</p>`; return; }
+    const list = briefList(sel), i = Math.max(0, list.findIndex(c => c.day === briefPick[sel]));
+    const c = list[i];
+    shownBrief = c;
+    votes = c.payload.votes;
+    body = pickerHTML(list, i) + renderBrief(c);
+  }
+  const max = Math.max(...votes.map(v => Math.abs(v.value * v.weight)), .01);
+  const rows = [...votes].sort((a, b) => Math.abs(b.value * b.weight) - Math.abs(a.value * a.weight)).map(v => {
+    const imp = v.value * v.weight / max, w = Math.min(50, Math.abs(imp) * 50), c = v.value > 0 ? "var(--bull)" : v.value < 0 ? "var(--bear)" : "var(--neu)";
+    return `<details class="drv"><summary>
+        <span class="dn">${esc(v.name)}<small>×${v.weight}</small></span>
+        <span class="dbar"><i data-l="${imp >= 0 ? 50 : 50 - w}" data-w="${Math.max(w, 1)}" style="left:50%;background:${c}"></i></span>
+        <span class="dv num ${v.value > 0 ? "bullish" : v.value < 0 ? "bearish" : "neutral"}">${sgn(v.value)}</span>
+      </summary><div class="dwhy">${esc(v.reason)}</div></details>`;
+  }).join("");
+  const shown = sel === "now" ? null : shownBrief, wp = shown && shown.payload.writeup_pending;
+  $("detail").innerHTML = `<h2>${sel === "now" ? "What's driving it" : "Brief"} <span class="r" title="${shown ? esc(shown.payload.writeup.source) : ""}">${!shown ? "" :
+      wp ? "AI write-up on the way…" : shown.payload.writeup.source === "template" ? "quick write-up" : "AI write-up"}</span></h2>${body}
+    <h2 style="margin-top:14px">${sel === "now" ? "Factors" : "04 · All factors"} <span class="r">tap for why</span></h2>${rows}`;
+  document.querySelectorAll("#detail [data-bp]").forEach(b => b.onclick = () => stepBrief(Number(b.dataset.bp)));
+  const ta = $("note");
+  if (ta) {
+    if (draft && draft.key === ta.dataset.key) { ta.value = draft.val; ta.dataset.dirty = "1"; }
+    ta.oninput = () => { ta.dataset.dirty = "1"; $("notestat").textContent = "Not saved yet"; };
+    const tags = $("notetags");
+    if (draft && draft.tag != null) tags.dataset.tag = draft.tag;
+    tags.querySelectorAll("button").forEach(b => {
+      b.classList.toggle("on", b.dataset.tag === tags.dataset.tag);
+      b.onclick = () => {
+        tags.dataset.tag = tags.dataset.tag === b.dataset.tag ? "" : b.dataset.tag;   // tap again to clear
+        tags.querySelectorAll("button").forEach(x => x.classList.toggle("on", x.dataset.tag === tags.dataset.tag));
+        ta.dataset.dirty = "1"; $("notestat").textContent = "Not saved yet";
+      };
+    });
+    $("savenote").onclick = async () => {
+      const btn = $("savenote"); btn.disabled = true; btn.textContent = "Saving…";
+      try { await saveNote(ta.dataset.key, ta.value, tags.dataset.tag); delete ta.dataset.dirty; toast("Note saved"); renderDetail(); }
+      catch (e) { btn.disabled = false; btn.textContent = "Save note"; toast("Couldn't save the note: " + e.message); }
+    };
+  }
+  const cb = $("copybrief");
+  if (cb) cb.onclick = async () => {
+    const text = briefText(shownBrief || S.calls[sel]);
+    try { await navigator.clipboard.writeText(text); toast("Brief copied"); }
+    catch { const ta = document.createElement("textarea"); ta.value = text; document.body.appendChild(ta); ta.select();
+            try { document.execCommand("copy"); toast("Brief copied"); } catch { toast("Couldn't copy"); } ta.remove(); }
+  };
+  requestAnimationFrame(() => requestAnimationFrame(() => document.querySelectorAll(".dbar > i").forEach(i => {
+    i.style.left = i.dataset.l + "%"; i.style.width = i.dataset.w + "%"; })));
+}
+
+// ---- Levels
+function renderLevels() {
+  const L = S.levels, ser = S.series, ok = L && !L.error;
+  $("lvsrc").textContent = ok ? "GLD options → GC · delayed · untested"
+    + (L.carried_from ? " · from " + fullT(L.carried_from) + " (today's options data is blank so far; open interest only updates after each US close)" : "")
+    : L && L.error ? "Options levels unavailable: " + L.error : "";
+  $("lvsrc").title = "These levels have never been tested. The app is now forward-testing whether the walls hold better than nearby prices (Record → Research in progress).";
+  const W = 360, H = 250, PR = 96, PL = 4, PT = 12, PB = 22;
+  const items = ok ? [["Call wall", L.call_wall, "var(--bull)"], ["Put wall", L.put_wall, "var(--bear)"], ["Gamma flip", L.gamma_flip, "var(--amber)"],
+                      ["Max pain", L.max_pain, "var(--neu)"]].filter(x => x[1]) : [];
+  const ys = ser.map(p => p.c), spot = ok ? L.gc_spot : ys[ys.length - 1], em = ok ? L.expected_move || 0 : 0;
+  const vals = ys.concat(items.map(x => x[1]), em ? [spot + em, spot - em] : []);
+  if (!vals.length) { $("chart").innerHTML = `<p class="empty">No price data yet.</p>`; $("kv").innerHTML = posHTML(); return; }
+  let lo = Math.min(...vals), hi = Math.max(...vals); const pad = (hi - lo) * .06 || 10; lo -= pad; hi += pad;
+  const Y = v => PT + (hi - v) / (hi - lo) * (H - PT - PB), X = i => PL + i / Math.max(1, ys.length - 1) * (W - PL - PR);
+  let svg = `<defs><linearGradient id="ga" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#e3b341" stop-opacity=".35"/><stop offset="1" stop-color="#e3b341" stop-opacity="0"/></linearGradient></defs>`;
+  if (em) svg += `<rect x="${PL}" y="${Y(spot + em)}" width="${W - PL - PR}" height="${Y(spot - em) - Y(spot + em)}" fill="rgba(110,150,240,.07)" rx="6"/>
+    <text x="${PL + 6}" y="${Y(spot + em) + 13}" fill="rgba(140,170,240,.75)" font-size="10" font-family="Inter">expected move ±${fmt(em, 0)}</text>`;
+  // level lines with labels nudged apart
+  const lab = items.concat([["Gold", spot, "var(--gold)"]]).sort((a, b) => b[1] - a[1]);
+  let last = -99;
+  for (const [n, v, c] of lab) {
+    const y = Y(v); let ly = Math.max(y, last + 17); last = ly;
+    if (n !== "Gold") svg += `<line x1="${PL}" x2="${W - PR + 4}" y1="${y}" y2="${y}" stroke="${c}" stroke-width="1" stroke-dasharray="4 4" opacity=".7"/>`;
+    svg += `<g class="lvl"><rect x="${W - PR + 8}" y="${ly - 9}" width="${PR - 8}" height="18" rx="6" fill="${n === "Gold" ? "rgba(227,179,65,.16)" : "rgba(255,255,255,.04)"}"/>
+      <text x="${W - PR + 14}" y="${ly + 4}" fill="${c}">${n === "Gold" ? "" : n + " "}${fmt(v, 0)}</text></g>`;
+  }
+  if (ys.length > 1) {
+    const pts = ys.map((y, i) => `${X(i).toFixed(1)},${Y(y).toFixed(1)}`);
+    svg += `<path d="M${pts[0]} L${pts.join(" L")} L${X(ys.length - 1)},${H - PB} L${PL},${H - PB} Z" fill="url(#ga)"/>
+      <polyline class="draw" points="${pts.join(" ")}" fill="none" stroke="var(--gold)" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>`;
+    const lx = X(ys.length - 1), ly = Y(ys[ys.length - 1]);
+    svg += `<circle class="pulse" cx="${lx}" cy="${ly}" r="4" fill="var(--gold)"/><circle cx="${lx}" cy="${ly}" r="4" fill="var(--gold)" stroke="var(--bg)" stroke-width="2"/>
+      <text x="${PL}" y="${H - 4}" fill="var(--dim)" font-size="10" font-family="Inter">${axisT(ser[0].t, WD)}</text>
+      <text x="${W - PR}" y="${H - 4}" fill="var(--dim)" font-size="10" font-family="Inter" text-anchor="end">${axisT(ser[ser.length - 1].t, WD)}</text>`;
+  }
+  $("chart").innerHTML = `<svg class="chart num" viewBox="0 0 ${W} ${H}">${svg}</svg>`;
+  renderPriceAlerts();
+  if (!ok) { $("kv").innerHTML = `<div class="tile wide"><span>Options levels</span><small>Unavailable: ${esc(L?.error)}</small></div>` + posHTML(); return; }
+  $("kv").innerHTML = `
+    <div class="tile"><span>Expected move</span><b>±${fmt(L.expected_move)}</b><small>to ${esc(L.expected_move_expiry || "")}</small></div>
+    <div class="tile"><span>Gamma regime</span><b class="${L.regime === "positive" ? "bullish" : "bearish"}">${esc(L.regime)}</b>
+      <small>${L.regime === "positive" ? "moves tend to fade" : "moves tend to run"}</small></div>
+    <div class="tile"><span>Put / call OI</span><b>${L.put_call_oi ?? "—"}</b><small>${L.put_call_oi < .7 ? "call heavy" : L.put_call_oi > 1.2 ? "put heavy" : "balanced"}</small></div>
+    <div class="tile"><span>ATM IV (GLD)</span><b>${L.atm_iv}%</b><small>implied volatility</small></div>` + posHTML();
+}
+function posHTML() {
+  const P = S.positioning, R = S.real10;
+  let h = "";
+  if (R && !R.error) { const bp = (R.last - R.prev_close) * 100;
+    h += `<div class="tile"><span>10y real yield</span><b>${R.last.toFixed(2)}%</b><small class="${bp > 0 ? "bearish" : "bullish"}">${sgn(bp, 1)} bp · ${esc(R.date)}</small></div>`; }
+  if (P && !P.error) h += `<div class="tile" title="CFTC managed money. Context only; it does not vote."><span>Hedge funds net long</span><b>${P.net_pct_oi}%</b>
+    <small>${P.rank_3y}th pct 3y · ${sgn(P.week_change_pct_oi, 1)} wk</small></div>`;
+  return h;
+}
+
+// ---- News
+function renderEvents() {
+  const ev = S.events, now = new Date();
+  let html = ev.some(e => !e.past) ? "" : `<p class="empty">No upcoming US releases yet. ForexFactory posts each week's calendar over the weekend.</p>`;
+  html += ev.slice(-16).map(e => {
+    const t = new Date(e.time), soon = !e.past && t > now;
+    return `<div class="ev ${e.past ? "past" : ""}"><span class="dot ${e.impact}"></span>
+      <div><span class="ti">${esc(e.title)}</span>${e.lean ? `<span class="lean-tag ${e.lean}">${e.lean}</span>` : ""}
+        <div class="fx num">fcst ${esc(e.forecast || "—")} · prev ${esc(e.previous || "—")}${e.actual ? " · <b>actual " + esc(e.actual) + "</b>" : ""}</div></div>
+      <div class="when num">${soon ? `<b data-cd="${e.time}">${dur(t - now)}</b>` : ""}${tET(e.time)}</div>
+      ${e.why ? `<div class="why">${esc(e.why)}</div>` : ""}</div>`;
+  }).join("");
+  $("events").innerHTML = html;
+}
+function renderNews() {
+  const N = S.news;
+  $("newssrc").textContent = N.source === "ai" ? `${N.provider} · net ${sgn(N.score ?? 0)}` : "keyword scoring";
+  $("themes").textContent = N.themes || "";
+  const items = [...N.items].sort((a, b) => (b.key - a.key) || (b.time > a.time ? 1 : -1));
+  const shown = newsAll ? items : items.slice(0, 12);
+  $("news").innerHTML = (shown.map(h => `<a class="nw ${h.lean || ""} ${N.source === "ai" && !h.key ? "dimmed" : ""}" href="${esc(safeUrl(h.link))}" target="_blank" rel="noopener noreferrer">
+      <div class="tt">${esc(h.title)}${h.lean ? `<span class="lean-tag ${h.lean}">${h.lean}</span>` : ""}</div>
+      <div class="meta2">${esc(h.source)} · ${tET(h.time)}</div>
+      ${h.why && h.why !== "keyword match" ? `<div class="why">${esc(h.why)}</div>` : ""}</a>`).join("") || `<p class="empty">No headlines.</p>`)
+    + (items.length > shown.length ? `<button class="more" id="morenews">Show all ${items.length} headlines</button>` : "");
+  if ($("morenews")) $("morenews").onclick = () => { newsAll = true; renderNews(); };
+}
+
+// ---- Record
+function ring(s, name) {
+  const r = 28, C = 2 * Math.PI * r, v = s.hit_rate, off = v == null ? C : C * (1 - v);
+  // No green/red until there are enough calls for the colour to mean something.
+  const n = (s.win || 0) + (s.loss || 0);
+  const col = v == null ? "var(--dim)" : n < 30 ? "var(--neu)" : v >= .55 ? "var(--bull)" : v >= .45 ? "var(--gold)" : "var(--bear)";
+  return `<div class="ring"><svg viewBox="0 0 72 72"><circle cx="36" cy="36" r="${r}" fill="none" stroke="rgba(255,255,255,.07)" stroke-width="6"/>
+      <circle class="arc" cx="36" cy="36" r="${r}" fill="none" stroke="${col}" stroke-width="6" stroke-linecap="round"
+        stroke-dasharray="${C}" stroke-dashoffset="${C}" data-off="${off}" transform="rotate(-90 36 36)"/>
+      <text x="36" y="41" text-anchor="middle" fill="var(--text)" font-size="15" font-weight="700" font-family="Inter">${v == null ? "—" : Math.round(v * 100) + "%"}</text></svg>
+    <div class="n">${name}</div><div class="w">${s.win}W · ${s.loss}L${s.flat ? " · " + s.flat + "F" : ""}</div></div>`;
+}
+function renderHistory() {
+  const st = S.stats, lab = {all: "All", ny: "New York", overnight: "Overnight", asia: "Asia", sunday: "Sunday"};
+  $("stats").innerHTML = Object.entries(lab).filter(([k]) => st[k]).map(([k, n]) => ring(st[k], n)).join("");
+  const A = st.all || {}, nt = A.neutral, pc = x => Math.round(x * 100) + "%";
+  $("statsnote").innerHTML = [
+    A.wilson ? `All directional: ${A.win} of ${A.win + A.loss} right, likely range ${pc(A.wilson[0])}–${pc(A.wilson[1])}` : "",
+    A.calls ? `${A.flat} of ${A.calls} ended flat (moved under 0.1%, not counted)` : "",
+    nt && nt.n ? `Neutral calls, scored separately (${esc(nt.rule)}): ${nt.win} of ${nt.n}` : "",
+    (A.win + A.loss) < 30 ? "Under 30 calls: mostly noise so far." : ""].filter(Boolean).join(" · ");
+  requestAnimationFrame(() => requestAnimationFrame(() => document.querySelectorAll(".ring .arc").forEach(a => a.style.strokeDashoffset = a.dataset.off)));
+  const graded = S.history.filter(h => h.result).slice(0, 30).reverse();
+  $("streak").innerHTML = graded.map(h => `<i class="${h.result.replace(" ", "")}" title="${esc(SHORT[h.kind])} ${esc(h.day)}: ${esc(h.result)}"></i>`).join("")
+    || Array.from({length: 12}, () => "<i></i>").join("");
+  let run = 0; const lastR = graded.length ? graded[graded.length - 1].result : null;
+  for (let i = graded.length - 1; i >= 0 && graded[i].result === lastR; i--) run++;
+  $("streakl").textContent = graded.length ? `Last ${graded.length} graded calls, oldest → newest${lastR === "win" && run > 1 ? ` · 🔥 ${run} wins in a row` : ""}`
+    : "Results fill in here as each session ends and gets graded.";
+  $("hist").innerHTML = S.history.map(h => `<div class="hrow">
+      <div><div class="a">${SHORT[h.kind]} · <span class="${h.lean}">${h.lean}</span> <span class="muted" style="font-weight:400">${sgn(h.score)}</span></div>
+        <div class="b">${dayD(h.day)}${h.ref_price ? ` · ${fmt(h.ref_price)} → ${fmt(h.end_price)}` : ""}${h.range && h.range.inside != null
+          ? ` · ${h.range.inside ? "in range" : "beyond range"} ±${fmt(h.range.half, 0)}` : ""}</div></div>${resultTag(h)}</div>`).join("")
+    || `<p class="empty">No calls logged yet.</p>`;
+  $("log").textContent = S.log.join("\n");
+  renderAccuracy(); renderLiveVsTested(); renderResearch(); renderAlerts(); renderPipeline(); renderJournal();
+}
+const STATUS = {too_early: ["Too early", ""], on_track: ["On track", "good"], below_tested: ["Below test", "bad"], above_tested: ["Above test", "good"]};
+function renderLiveVsTested() {
+  const L = S.live_vs_tested;
+  if (!L) { $("lvt").innerHTML = `<p class="empty">Live tracking starts with the next published update.</p>`; return; }
+  const p = x => x == null ? "—" : Math.round(x * 100) + "%";
+  $("lvt").innerHTML = ["overnight", "asia", "ny", "sunday"].filter(k => L[k]).map(k => {
+    const s = L[k], [st, cls] = STATUS[s.status] || ["", ""];
+    const prog = s.n < s.needed ? `<div class="accbar"><i style="width:${s.n / s.needed * 100}%;opacity:.5"></i></div>
+      <div class="sub2">${s.n} of ${s.needed} graded calls before it's judged</div>` : "";
+    return `<div class="accrow"><div class="t">${SHORT[k]} <span class="lvs ${cls}">${st}</span></div>
+      <div class="big">${p(s.hit)}</div>${prog}
+      <div class="sub2">Live ${p(s.hit)}${s.wilson ? ` (likely ${p(s.wilson[0])}–${p(s.wilson[1])})` : ""} over ${s.n} directional calls · backtest ${p(s.tested)} (in-sample)${s.last20.n ? ` · last ${s.last20.n}: ${p(s.last20.hit)}` : ""}</div>
+      ${s.strong.n || s.weak.n ? `<div class="sub2">Strong ${p(s.strong.hit)} (${s.strong.n}) · weak ${p(s.weak.hit)} (${s.weak.n})</div>` : ""}
+      ${liveChartHTML(s)}</div>`;
+  }).join("") + rangeLiveHTML() + `<div class="sub2 muted" style="font-size:12px">"Below test" means live accuracy is clearly worse than the backtest
+    (even allowing for luck). You'll get an alert if that happens, and the models are re-tested automatically every month.</div>`;
+}
+// Live hit rate after each graded directional call (flats left out), with its 95% Wilson band, against the
+// backtest rate (in-sample) and what "always bullish" scored in the backtest. Dots: each call, green right / red wrong.
+function wilsonJS(w, n, z = 1.96) {
+  if (!n) return null;
+  const p = w / n, d = 1 + z * z / n, c = (p + z * z / (2 * n)) / d, h = z * Math.sqrt(p * (1 - p) / n + z * z / (4 * n * n)) / d;
+  return [Math.max(0, c - h), Math.min(1, c + h)];
+}
+function liveChartHTML(s) {
+  const pts = (s.series || []).filter(x => x.r === "w" || x.r === "l");
+  if (!pts.length) return "";
+  let w = 0;
+  const rows = pts.map((x, i) => { if (x.r === "w") w++; return {n: i + 1, hit: w / (i + 1), band: wilsonJS(w, i + 1), win: x.r === "w"}; });
+  const abs = pts.filter(x => x.ab === "w" || x.ab === "l"), abLive = abs.length ? abs.filter(x => x.ab === "w").length / abs.length : null;
+  const N = Math.max(rows.length, 20), W = 330, H = 128, L = 30, R = 8, T = 8, B = 18;
+  const X = n => L + (N === 1 ? 0 : (n - 1) / (N - 1)) * (W - L - R), Y = v => T + (1 - v) * (H - T - B);
+  const pc = v => Math.round(v * 100) + "%";
+  let svg = "";
+  for (const v of [0, .5, 1]) svg += `<line x1="${L}" x2="${W - R}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--line)"/>
+    <text x="${L - 5}" y="${Y(v) + 3}" fill="var(--dim)" font-size="9" text-anchor="end">${pc(v)}</text>`;
+  for (const m of [15, 50, 100]) if (m <= N) svg += `<line x1="${X(m)}" x2="${X(m)}" y1="${T}" y2="${H - B}" stroke="var(--line2)" stroke-dasharray="2 3"/>
+    <text x="${X(m)}" y="${H - 5}" fill="var(--dim)" font-size="9" text-anchor="middle">${m}</text>`;
+  svg += `<text x="${L}" y="${H - 5}" fill="var(--dim)" font-size="9">1</text>`;
+  if (rows.length > 1) svg += `<polygon points="${rows.map(r => `${X(r.n).toFixed(1)},${Y(r.band[1]).toFixed(1)}`)
+    .concat(rows.slice().reverse().map(r => `${X(r.n).toFixed(1)},${Y(r.band[0]).toFixed(1)}`)).join(" ")}" fill="rgba(227,179,65,.12)"/>`;
+  if (s.tested_ab != null) svg += `<line x1="${L}" x2="${W - R}" y1="${Y(s.tested_ab)}" y2="${Y(s.tested_ab)}" stroke="var(--muted)" stroke-dasharray="1.5 3"/>`;
+  if (s.tested != null) svg += `<line x1="${L}" x2="${W - R}" y1="${Y(s.tested)}" y2="${Y(s.tested)}" stroke="var(--gold)" stroke-dasharray="5 4"/>`;
+  if (rows.length > 1) svg += `<polyline points="${rows.map(r => `${X(r.n).toFixed(1)},${Y(r.hit).toFixed(1)}`).join(" ")}" fill="none" stroke="var(--text, #fff)" stroke-width="1.8"/>`;
+  svg += rows.map(r => `<circle cx="${X(r.n).toFixed(1)}" cy="${Y(r.hit).toFixed(1)}" r="2.6" fill="${r.win ? "var(--bull)" : "var(--bear)"}"/>`).join("");
+  const last = rows[rows.length - 1];
+  return `<svg viewBox="0 0 ${W} ${H}" class="num" role="img" style="grid-column:1/-1;width:100%;margin-top:8px"
+      aria-label="Live hit rate ${pc(last.hit)} after ${last.n} calls; backtest ${s.tested != null ? pc(s.tested) : "unknown"}">${svg}</svg>
+    <div class="sub2 muted" style="font-size:12px">White line: live hit rate after each call (shaded: where it likely really is, which narrows as calls add up).
+      <span style="color:var(--gold)">Dashed</span>: backtest ${s.tested != null ? pc(s.tested) : "—"} (in-sample) ·
+      dotted: always bullish ${s.tested_ab != null ? pc(s.tested_ab) : "—"} in the backtest${abLive != null ? `, ${pc(abLive)} on these same live sessions` : ""}.
+      Lines at 15, 50 and 100 calls are the checkpoints.</div>`;
+}
+function rangeLiveHTML() {
+  const R = S.ranges_live, T = (S.model && S.model.ranges) || {};
+  if (!R) return "";
+  const p = x => x == null ? "—" : Math.round(x * 100) + "%";
+  const parts = ["overnight", "asia", "ny"].filter(k => R[k] && R[k].n).map(k => `${SHORT[k]} ${p(R[k].rate)} (${R[k].n})`);
+  const tested = ["overnight", "asia", "ny"].filter(k => T[k]).map(k => `${SHORT[k]} ${p(T[k].coverage)}`).join(" · ");
+  return `<div class="accrow"><div class="t">Expected range</div><div class="big">${p(R.all.rate)}</div>
+    <div class="accbar"><i style="width:${(R.all.rate || 0) * 100}%"></i><u style="left:70%" title="target 70%"></u></div>
+    <div class="sub2">${R.all.n ? `Closed inside the range ${R.all.inside} of ${R.all.n} sessions${parts.length ? " · " + parts.join(" · ") : ""}`
+      : "Graded from the next finished session"} · target 70%${tested ? ` · tested ${tested}` : ""}</div></div>`;
+}
+function renderResearch() {
+  const R = S.research;
+  if (!R) { $("research").innerHTML = `<p class="empty">Recording starts with the next call.</p>`; return; }
+  const p = x => x == null ? "—" : Math.round(x * 100) + "%";
+  const row = (title, what, r, res) => `<div class="accrow"><div class="t">${title}</div><div class="big" style="font-size:16px">${Math.min(r.collected, r.needed)}/${r.needed}</div>
+    <div class="accbar"><i style="width:${Math.min(1, r.collected / r.needed) * 100}%"></i></div>
+    <div class="sub2">${what}</div>${res || ""}</div>`;
+  const n = R.news, f = R.red_folder;
+  $("research").innerHTML =
+    row("News factor", "Recording the AI news score with every call, to test whether calls do better when the news agrees.", n,
+        n.agree ? `<div class="sub2">News agreed: <b>${p(n.agree.yes.hit)}</b> (${n.agree.yes.n}) · didn't: <b>${p(n.agree.no.hit)}</b> (${n.agree.no.n})</div>` : "")
+    + row("Big data days", "Recording high-impact US releases (CPI, jobs, Fed) inside each session, to test whether calls should be flagged or skipped on those days.", f,
+        f.high_impact ? `<div class="sub2">With a big release: <b>${p(f.high_impact.yes.hit)}</b> (${f.high_impact.yes.n}) · without: <b>${p(f.high_impact.no.hit)}</b> (${f.high_impact.no.n})</div>` : "")
+    + (R.walls ? row("Options walls", "Each NY session: when price touches the call or put wall, does it close back on its side? Compared with decoy levels half a range away. Counts touched walls.", R.walls,
+        (() => { const s = R.walls.so_far, w = s.walls, d = s.decoys;
+          return w.tested ? `<div class="sub2">${R.walls.result ? "" : "So far (too few to judge): "}walls held <b>${p(w.hold_rate)}</b> of ${w.touched} touches
+            · decoys held <b>${p(d.hold_rate)}</b> of ${d.touched} · over ${s.sessions} sessions</div>` : ""; })()) : "");
+}
+function renderAlerts() {
+  const A = S.alerts || [];
+  const icon = {call: "🔔", result: "🏁", problem: "⚠️", drift: "📉", break: "⚡", holiday: "📅",
+                release: "⏰", touch: "📍", levels: "📐", checkpoint: "🎯", report: "📊", price: "🔔"};
+  $("alerts").innerHTML = A.slice(0, 12).map(a => `<div class="hrow"><div><div class="a">${icon[a.kind] || "•"} ${esc(a.title)}</div>
+      <div class="b" style="white-space:pre-line">${esc(a.body)}</div></div><div class="b" style="white-space:nowrap">${tET(a.at)}</div></div>`).join("")
+    || `<p class="empty">No alerts yet. New calls, results and any problems show up here and on your phone.</p>`;
+}
+function renderAccuracy() {
+  const M = S.model && S.model.models;
+  if (!M) { $("acc").innerHTML = `<p class="empty">No test results published yet.</p>`; return; }
+  const my = d => new Date(d + "T12:00:00Z").toLocaleDateString("en-US", {timeZone: "UTC", month: "short", year: "numeric"});
+  $("accsrc").textContent = `${my(S.model.tested_from)} → ${my(S.model.tested_to)}`;
+  const p = x => x == null ? "—" : Math.round(x * 100) + "%";
+  const sel_ = S.model.selection;
+  $("acc").innerHTML = (sel_ ? `<div class="sub2" style="font-size:12.5px;color:var(--amber);margin-bottom:8px">In-sample: about 40 candidate
+      models were tried on this same data before these were picked, so these rates are likely optimistic. Model ${esc(sel_.model_version)}
+      was frozen on ${esc(sel_.frozen_on)}; only sessions after that date and the live record are a clean test.</div>` : "")
+    + ["overnight", "asia", "ny", "sunday"].filter(k => M[k]).map(k => {
+    const m = M[k], ab = m.always_bullish, gs = m.gap_size, pl = m.proxy_long, h = m.honest || {}, pf = m.post_freeze, wi = m.all.wilson;
+    return `<div class="accrow"><div class="t">${SHORT[k]} calls</div><div class="big">${p(m.all.hit)}</div>
+      <div class="accbar"><i style="width:${m.all.hit * 100}%"></i>${ab != null ? `<u style="left:${ab * 100}%" title="always bullish, same sessions"></u>` : ""}</div>
+      <div class="sub2">${m.all.n} directional calls${wi ? `, likely range ${p(wi[0])}–${p(wi[1])}` : ""}${h.block_ci95 ? ` (${p(h.block_ci95[0])}–${p(h.block_ci95[1])} allowing for streaks)` : ""}</div>
+      <div class="sub2">On the same sessions: always bullish ${p(h.always_bullish_same)} (white mark), always bearish ${p(h.always_bearish_same)},
+        last session's direction ${p(h.previous_session_same)}</div>
+      <div class="sub2">Strong ${p(m.strong.hit)} (${m.strong.n}) · weak ${p(m.weak.hit)} (${m.weak.n}) · each half: ${p(m.halves[0].hit)} and ${p(m.halves[1].hit)}</div>
+      ${h.coverage != null ? `<div class="sub2">Makes a call on ${p(h.coverage)} of sessions (neutral otherwise) · ${p(h.flat_share_of_calls)} of calls ended flat and aren't counted</div>` : ""}
+      ${m.by_evening ? `<div class="sub2">Sunday evenings: <b>${p(m.by_evening.sunday.hit)}</b> (${m.by_evening.sunday.n}) vs always bullish ${p(m.by_evening.sunday.always_bullish_same)} · Mon–Thu evenings ${p(m.by_evening.weekday.hit)} (${m.by_evening.weekday.n})</div>` : ""}
+      ${pf ? `<div class="sub2">After the freeze (from ${esc(pf.from)}): ${pf.n ? `<b>${p(pf.hit)}</b> over ${pf.n} sessions vs ${p(pf.always_bullish_same)} always bullish` : "no sessions yet; fills in at each monthly re-test"}</div>` : ""}
+      ${pl ? `<div class="sub2">Over ${pl.weekends} weekends since ${pl.from.slice(0, 4)} (approximate): ${p(pl.all.hit)}, vs ${p(pl.always_bullish)} for "always bullish"</div>` : ""}
+      ${gs ? `<div class="sub2">Typical gap: ${gs.quiet_friday_pct.toFixed(2)}% after a quiet Friday, ${gs.big_friday_pct.toFixed(2)}% after a big one (Friday move ${gs.big_friday_threshold_pct}% or more)</div>` : ""}
+      ${m.note ? `<div class="sub2" style="color:var(--gold)">${esc(m.note)}</div>` : ""}</div>`;
+  }).join("") + `<div class="sub2 muted" style="font-size:12px">The news factor can't be tested: there's no free headline history.
+    A hit rate here is how often past calls were right, not a probability for the next one.</div>`;
+}
+
+// ---- stale data: an old call must never look current
+function staleCheck() {
+  const bar = $("stalebar");
+  if (!STATIC || !S) { bar.hidden = true; return; }
+  const mins = (Date.now() - new Date(S.now)) / 60000;
+  const sat = new Date().toLocaleDateString("en-US", {timeZone: "America/New_York", weekday: "short"}) === "Sat";
+  if (mins <= (sat ? 7 * 60 : 45)) { bar.hidden = true; return; }
+  const e = (S.pipeline || {}).last_error;
+  bar.hidden = false;
+  bar.innerHTML = `<b>This data is ${dur(mins * 60000)} old.</b> It normally updates every ${sat ? "6 hours on Saturdays" : "15 minutes"},
+    so updates may be failing and the calls below may be out of date.${e && !e.resolved_at ? ` Last problem: ${esc(e.where)}: ${esc(e.error)} (${tET(e.at)}).` : ""}
+    Check your connection and tap refresh.`;
+}
+// Second gold price source (the PAXG gold token): a cross-check only; calls and grading use Yahoo's gold futures.
+function crossHTML(x) {
+  if (!x) return "Gold price cross-check: starts with the next cloud run";
+  const bad = x.status === "disagree" || x.status === "yahoo late";
+  const label = {ok: "agrees", disagree: "sources disagree", "yahoo late": "Yahoo is late", unavailable: "unavailable"}[x.status] || x.status;
+  return `Gold price cross-check${x.source ? ` (vs ${esc(x.source)})` : ""}: `
+    + (bad ? `<b style="color:var(--amber)">${label}</b>` : `<b>${label}</b>`)
+    + (x.note ? ` · <span class="muted">${esc(x.note)}</span>` : "") + ` · ${tET(x.checked_at)}`;
+}
+// The last problem, with its age. Once the same step has worked again (resolved_at), it is shown as history,
+// not as a current failure.
+function problemHTML(e, P) {
+  if (!e) return "Last problem: none recorded";
+  const age = dur(Date.now() - new Date(e.at)) + " ago", txt = `${esc(e.where)}: ${esc(e.error)}`;
+  if (e.resolved_at) return `<span class="muted">Last problem, fixed since (the next ${esc(e.where.split(" ")[0])} step worked, ${tET(e.resolved_at)}):
+    ${txt} · ${tET(e.at)}, ${age}</span>`;
+  const later = P && P.last_run_ok_at && new Date(P.last_run_ok_at) > new Date(e.at);
+  return `Last problem: <b style="color:var(--amber)">${txt}</b> · ${tET(e.at)}, ${age}`
+    + (later ? `<span class="muted"> · other runs have worked since; it clears when this step next works</span>` : "");
+}
+function renderPipeline() {
+  const P = S.pipeline;
+  if (!P) { $("pipe").innerHTML = `<p class="empty">Status starts with the next cloud run.</p>`; return; }
+  const ago = iso => iso ? `${tET(iso)} (${dur(Date.now() - new Date(iso))} ago)` : "—";
+  const d = P.data || {}, e = P.last_error;
+  $("pipe").innerHTML = `<div class="sub2">Data published: <b>${ago(S.now)}</b></div>
+    <div class="sub2">Last cloud run finished: ${ago(P.last_run_ok_at)}${P.last_run_seconds ? ` in ${P.last_run_seconds}s` : ""} · AI pass: ${ago(P.last_ai_at)}</div>
+    <div class="sub2">Latest call made: ${ago(P.last_call_created_at)}</div>
+    <div class="sub2">Market data this run: ${d.failed && d.failed.length ? `<b style="color:var(--amber)">failed: ${esc(d.failed.join(", "))}</b>` : "all downloaded"}${d.stale && d.stale.length ? ` · <b style="color:var(--amber)">old: ${esc(d.stale.join(", "))}</b>` : ""}</div>
+    <div class="sub2">Bad price bars removed this run: ${d.cleaned && d.cleaned.length ? `<b style="color:var(--amber)">${esc(d.cleaned.join("; "))}</b>` : "none"}</div>
+    <div class="sub2">${crossHTML(P.crosscheck)}</div>
+    <div class="sub2">${problemHTML(e, P)}</div>
+    <div class="sub2 muted" style="font-size:12px">A run that crashes publishes nothing, so the age of the published data is the main health signal.
+      GitHub also emails you about failed workflow runs, and your phone warns when a scheduled call doesn't arrive.</div>`;
+}
+
+// ---- countdowns tick without re-rendering
+function tick() {
+  const now = Date.now();
+  staleCheck();
+  document.querySelectorAll("[data-cd]").forEach(el => el.textContent = dur(new Date(el.dataset.cd) - now));
+  document.querySelectorAll("[data-pg]").forEach(el => { const [a, b] = el.dataset.pg.split("|").map(x => new Date(x));
+    el.style.width = Math.min(100, Math.max(0, (now - a) / (b - a) * 100)) + "%"; });
+  if (STATIC && S) {
+    const mins = Math.round((now - new Date(S.now)) / 60000);
+    $("clock").textContent = "· " + (mins < 1 ? "just now" : mins < 120 ? mins + "m ago" : `${axisT(S.now, WD)} ${zoneTag()}`);
+  } else $("clock").textContent = `· ${axisT(new Date().toISOString())} ${zoneTag()}`;     // one zone: the header is narrow
+}
+
+// ---- tabs
+function showTab(t) {
+  document.querySelectorAll(".view").forEach(v => v.classList.toggle("on", v.dataset.view === t));
+  document.querySelectorAll("#tabs button").forEach(b => { b.classList.toggle("on", b.dataset.tab === t); b.setAttribute("aria-selected", b.dataset.tab === t); });
+  try { localStorage.setItem("tab", t); } catch {}
+  window.scrollTo({top: 0, behavior: "instant" in window ? "instant" : "auto"});
+}
+document.querySelectorAll("#tabs button").forEach(b => b.onclick = () => showTab(b.dataset.tab));
+showTab(localStorage.getItem("tab") || "today");
+
+// ---- two modes: local server (/api/state) or GitHub Pages (encrypted state.enc, decrypted on the phone)
+const STATIC = window.GB_STATIC === true;
+const REPO = window.GB_REPO || "";
+const STATE_URL = window.GB_STATE_URL || "";
+const b64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+async function decryptBlob(text, pw) {
+  const d = JSON.parse(text);
+  // Same checks as vault.py: known format, and a sane key-stretching cost taken from the file itself.
+  if (d.v !== 1 || d.kdf !== "pbkdf2-sha256" || !Number.isInteger(d.rounds) || d.rounds < 100000 || d.rounds > 5000000)
+    throw new Error("unsupported encrypted file");
+  const base = await crypto.subtle.importKey("raw", new TextEncoder().encode(pw), "PBKDF2", false, ["deriveKey"]);
+  const key = await crypto.subtle.deriveKey({name: "PBKDF2", salt: b64(d.salt), iterations: d.rounds, hash: "SHA-256"},
+                                            base, {name: "AES-GCM", length: 256}, false, ["decrypt"]);
+  const plain = await crypto.subtle.decrypt({name: "AES-GCM", iv: b64(d.iv)}, key, b64(d.ct));
+  return JSON.parse(new TextDecoder().decode(plain));
+}
+function askPassword(msg) {
+  $("lock").style.display = "grid";
+  $("lockerr").textContent = msg || "";
+  setTimeout(() => $("lockpw").focus(), 50);
+}
+$("lockform").onsubmit = e => {
+  e.preventDefault();
+  localStorage.setItem("gb_pw", $("lockpw").value);
+  $("lockpw").value = "";
+  $("lock").style.display = "none";
+  load();
+};
+async function fetchState() {
+  if (!STATIC) {
+    const r = await fetch("/api/state");
+    if (r.status === 401) { location.href = "/login"; return null; }
+    if (!r.ok) throw new Error(r.status);
+    return r.json();
+  }
+  const pw = localStorage.getItem("gb_pw");
+  if (!pw) { askPassword(); return null; }
+  // The Cloudflare copy is updated the moment a run finishes (GitHub Pages takes ~30s more).
+  // "have" lets it answer "nothing new" with an empty reply. Pages is the fallback.
+  let text = null;
+  if (STATE_URL) {
+    try {
+      const r = await fetch(`${STATE_URL}?have=${encodeURIComponent(S && lastIv ? lastIv : "")}`, {cache: "no-store"});
+      if (r.status === 204 && S) return S;
+      if (r.ok) text = await r.text();
+    } catch {}
+  }
+  if (text === null) {
+    const r = await fetch("state.enc?t=" + Date.now(), {cache: "no-store"});
+    if (!r.ok) throw new Error(r.status === 404 ? "no data published yet" : r.status);
+    text = await r.text();
+  }
+  // Each publish has a new IV: if it hasn't changed, skip the (deliberately slow) decryption.
+  let iv = null; try { iv = JSON.parse(text).iv; } catch {}
+  if (S && iv && iv === lastIv) return S;
+  try { const s = await decryptBlob(text, pw); lastIv = iv; return s; }
+  catch { localStorage.removeItem("gb_pw"); askPassword("Wrong password."); return null; }
+}
+let lastIv = null;
+async function load() {
+  const btn = $("reload"); btn.classList.add("spin");
+  try {
+    const s = await fetchState();
+    if (!s) return;
+    if (s === S && !firstPaint) return;      // nothing new published
+    S = s;
+    renderHeader(); renderCalls(); renderHero(); renderNext(); renderDetail(); renderLevels(); renderEvents(); renderNews(); renderHistory(); tick();
+    if (firstPaint) { document.querySelectorAll(".view .card").forEach((c, i) => { c.classList.add("enter"); c.style.animationDelay = (i % 4) * 70 + "ms"; }); firstPaint = false; syncTzSetting(); }
+  } catch (e) { toast("Could not load data: " + e.message); }
+  finally { btn.classList.remove("spin"); }
+}
+$("reload").onclick = () => load();
+// ---- Terms explained: a glossary card (Record tab), and the first mention of each term in a card is dotted;
+// tapping it shows the explanation. Plain text only (no HTML in the definitions).
+const GLOSS = [
+  ["ny", "New York session", "08:00–17:00 New York time, Monday to Friday. Its call is made shortly after 07:35 ET, before the session opens.", /\bNew York session\b/i],
+  ["overnight", "Overnight", "18:00 to 08:00 the next morning, New York time: from the evening reopen until just before New York. It is Asia followed by London. Its call is made at 17:30 ET and says whether gold will be higher or lower at 08:00 than at the 18:00 open.", /\bovernight\b/i],
+  ["asia", "Asia", "The first 8 hours of the overnight session, 18:00–02:00 New York time. It has its own call, made at the same time as the overnight call, so the two can disagree.", /\bAsia\b/],
+  ["london", "London", "02:00–08:00 New York time, the second half of the overnight session. There is no London call: 9 ways of calling it were tested and none beat simply saying \"bullish\" every day.", /\bLondon\b/],
+  ["sunday", "Sunday gap", "How far gold moves over the weekend: from Friday's 17:00 close to Sunday 19:00 New York time, an hour after the reopen. The final call is made at 17:15 ET on Sunday from how gold-backed crypto tokens moved over the weekend.", /\bSunday gap\b/i],
+  ["leans", "Bullish / bearish / neutral", "The call's lean for the session: gold higher, lower, or roughly unchanged. A neutral call counts as right if gold moved less than 0.4%.", null],
+  ["flat", "Flat", "A bullish or bearish call where gold moved less than 0.1% by the end. It counts as neither right nor wrong and is left out of the hit rate.", /\bflat\b/i],
+  ["conviction", "Low / higher conviction", "How strongly the factors agreed. Higher-conviction calls (score 0.5 or more) have their own backtest record, shown next to the call. It is not a probability.", /\b(?:higher|low) conviction\b/i],
+  ["insample", "In-sample", "Measured on the same 2 years of data that were used to choose the model. These numbers are likely to look better than the future will. The live record is the clean test.", /\bin-sample\b/i],
+  ["always", "Always bullish", "The simple baseline: how often just saying \"bullish\" every time would have been right in the same sessions. A call type is only useful if it beats this.", /\balways[ -]bullish\b/i],
+  ["backtest", "Backtest", "Replaying the model over about 2 years of past hourly prices to see how often it would have been right.", /\bbacktest\b/i],
+  ["live", "Live record", "Every official call since the model was frozen on 29 Nov 2026, graded after its session ends. It can't be edited or re-run, so it is the honest score.", /\blive record\b/i],
+  ["preview", "Preview / official call", "Only the first call made at or after its scheduled time counts (the official call). A call made earlier is a preview: it is remade on schedule and never graded. Re-runs afterwards are kept for reference but not graded.", /\bpreview\b/i],
+  ["range", "Expected range", "How far gold is likely to move in the session, sized from gold's volatility index (GVZ). In testing about 7 in 10 sessions closed inside it. It is about size, not direction.", /\b(?:expected|session) range\b/i],
+  ["walls", "Call wall / put wall", "The options strikes with the most dealer exposure above (call wall) and below (put wall) the price, from delayed GLD options. Untested: the app is forward-testing whether price holds at them.", /\b(?:call|put) wall\b/i],
+  ["flip", "Gamma flip", "The price where estimated options-dealer exposure switches from calming the market to amplifying it. Untested.", /\bgamma flip\b/i],
+  ["pain", "Max pain", "The price at which the most options would expire worthless at the nearest expiry. Untested, and the model gives it no weight.", /\bmax pain\b/i],
+  ["em", "Expected move (options)", "The move priced into the nearest at-the-money GLD options. Untested; different from the app's tested expected range.", /\bexpected move\b/i],
+  ["gvz", "GVZ", "The CBOE gold volatility index: how much movement options traders expect. It sizes the expected range.", /\bGVZ\b/],
+  ["checkpoint", "Checkpoint", "A number of graded calls fixed in advance (15, 50, 100…) at which results are reviewed, so decisions aren't made after a lucky or unlucky streak.", /\bcheckpoints?\b/i],
+  ["frozen", "Model v1 (frozen)", "The model's weights were fixed on 29 Nov 2026 and can only change at a checkpoint, as a new version, so the live record stays a fair test.", /\bfrozen\b/i],
+  ["et", "ET", "New York time (US Eastern). Use the switch at the top to show your own time instead, or both.", null],
+];
+const GBY = Object.fromEntries(GLOSS.map(g => [g[0], g]));
+$("gloss").innerHTML = GLOSS.map(([, t, d]) => `<div class="gterm"><b>${esc(t)}</b>${esc(d)}</div>`).join("");
+const GL_SKIP = "svg,button,a,input,textarea,select,script,style,.gl,#glosscard,#glpop,header,nav,#lock,.toast";
+function glossify(root) {
+  for (const card of root.querySelectorAll(".view .card")) {
+    if (card.id === "glosscard") continue;
+    const done = new Set([...card.querySelectorAll(".gl")].map(x => x.dataset.g));
+    const walker = document.createTreeWalker(card, NodeFilter.SHOW_TEXT, {acceptNode: n =>
+      n.nodeValue.trim() && !n.parentElement.closest(GL_SKIP) ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT});
+    const nodes = []; while (walker.nextNode()) nodes.push(walker.currentNode);
+    for (const node of nodes) {
+      for (const [key, , , re] of GLOSS) {
+        if (!re || done.has(key)) continue;
+        const m = re.exec(node.nodeValue);
+        if (!m) continue;
+        const after = node.splitText(m.index); after.nodeValue = after.nodeValue.slice(m[0].length);
+        const span = document.createElement("span"); span.className = "gl"; span.dataset.g = key; span.textContent = m[0];
+        node.parentNode.insertBefore(span, after);
+        done.add(key);
+        break;                                   // this text node changed; later terms are found in `after` next pass
+      }
+    }
+  }
+}
+let glPending = false;
+new MutationObserver(() => { if (glPending) return; glPending = true;
+  requestAnimationFrame(() => { glPending = false; try { glossify(document); } catch {} }); })
+  .observe(document.querySelector("main.views"), {childList: true, subtree: true});
+function showGloss(key) {
+  const g = GBY[key]; if (!g) return;
+  let pop = $("glpop");
+  if (!pop) { pop = document.createElement("div"); pop.id = "glpop"; pop.setAttribute("role", "dialog"); document.body.appendChild(pop); }
+  pop.innerHTML = `<button class="icon" aria-label="Close" style="width:30px;height:30px">✕</button><h3>${esc(g[1])}</h3><div>${esc(g[2])}</div>
+    <div class="muted" style="font-size:12px;margin-top:8px">All terms: Record tab → Terms explained.</div>`;
+  pop.hidden = false;
+  pop.querySelector("button").onclick = () => pop.hidden = true;
+}
+document.addEventListener("click", ev => {
+  const t = ev.target.closest && ev.target.closest(".gl");
+  if (t) { ev.preventDefault(); ev.stopPropagation(); showGloss(t.dataset.g); return; }
+  const pop = $("glpop"); if (pop && !pop.hidden && !ev.target.closest("#glpop")) pop.hidden = true;
+}, true);
+
+// Time zone switch (Record tab → Display, or tap the header clock): New York, your time, or both.
+const TZ_OPTS = SAME_TZ ? [["et", "New York (ET)"]] : [["et", "New York (ET)"], ["local", `My time (${LZ})`], ["both", "Both"]];
+function paintTz() {
+  $("tzseg").innerHTML = TZ_OPTS.map(([k, t]) => `<button data-tz="${k}" class="${k === TZM ? "on" : ""}">${esc(t)}</button>`).join("");
+}
+paintTz();
+$("tzseg").onclick = ev => { const b = ev.target.closest("[data-tz]"); if (b) setTz(b.dataset.tz); };
+$("clock").onclick = () => setTz(TZ_OPTS[(TZ_OPTS.findIndex(o => o[0] === TZM) + 1) % TZ_OPTS.length][0]);
+// Phone notifications are written by the cloud, so it needs your time zone: kept in your encrypted notes
+// (__settings__), saved only when it changes. Notifications then show New York time plus yours.
+async function syncTzSetting() {
+  if (STATIC && (!notesUrl() || !localStorage.getItem("gb_pw"))) return;
+  try {
+    const s = (await loadNotes(true, true)).__settings__ || {};
+    if (s.tz === LOCAL_TZ && s.tz_mode === TZM) return;
+    await updateNotes(n => { n.__settings__ = Object.assign({}, n.__settings__, {tz: LOCAL_TZ, tz_mode: TZM}); });
+  } catch {}
+}
+function setTz(mode) {
+  TZM = mode;
+  try { localStorage.setItem("tzMode", TZM); } catch {}
+  paintTz();
+  syncTzSetting();
+  toast(TZM === "local" ? `Times in your time (${LZ})` : TZM === "both" ? `Times in New York and your time (${LZ})` : "Times in New York time (ET)");
+  if (!S) return;
+  for (const f of [renderHeader, renderCalls, renderHero, renderNext, renderDetail, renderLevels, renderEvents, renderNews,
+                   renderHistory, renderAlerts, renderPipeline, renderJournal, renderPriceAlerts, tick]) {
+    try { f(); } catch {}
+  }
+};
+function openGitHubRun(what) {
+  if (!REPO) return toast("Repository not set");
+  window.open(`https://github.com/${REPO}/actions/workflows/gold-bias.yml`, "_blank", "noopener");
+  toast(`On GitHub: tap “Run workflow”, choose “${what}”, then Run. Results appear here in ~3 min.`);
+}
+
+// In-app runs: the Cloudflare trigger starts the GitHub run. The request is signed with a key derived
+// from the app password (the password itself is never sent), then the page waits for the new result.
+const RUN_URL = window.GB_RUN_URL || "";
+const toHex = buf => [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, "0")).join("");
+async function signRun(task) {
+  const te = new TextEncoder(), ts = Date.now();
+  const runKey = toHex(await crypto.subtle.digest("SHA-256", te.encode("gold-bias-run:" + localStorage.getItem("gb_pw"))));
+  const key = await crypto.subtle.importKey("raw", te.encode(runKey), {name: "HMAC", hash: "SHA-256"}, false, ["sign"]);
+  return {task, ts, sig: toHex(await crypto.subtle.sign("HMAC", key, te.encode(`${task}|${ts}`)))};
+}
+let running = false;
+async function runRemote(task, btn) {
+  if (!RUN_URL) return openGitHubRun(task);
+  if (running) return toast("A run is already in progress");
+  running = true;
+  const label = btn ? btn.textContent : "", before = S ? S.now : null, started = Date.now();
+  if (btn) { btn.disabled = true; btn.textContent = "Starting…"; }
+  try {
+    const r = await fetch(RUN_URL, {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(await signRun(task))});
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok || !j.ok) throw new Error(j.error || "error " + r.status);
+    toast(task === "news" ? "Refreshing news… about 1–2 minutes" : "Making the call… about a minute");
+    // Nothing can be ready for ~25s (job start + the call itself), then check every 4s; with the
+    // Cloudflare copy an unchanged check is an empty reply, so this costs almost nothing.
+    const stage = () => { const s = (Date.now() - started) / 1000;
+      if (btn) btn.textContent = s < 25 ? "Making the call…" : s < 60 ? "Publishing…" : "Almost there…"; };
+    stage();
+    await new Promise(res => setTimeout(res, STATE_URL ? 22000 : 35000));
+    while (Date.now() - started < 6 * 60000) {
+      stage();
+      await load();
+      if (S && S.now !== before && new Date(S.now).getTime() > started - 30000) {
+        if (LABEL[task] && task !== "now") { sel = task; localStorage.setItem("sel", sel); renderCalls(); renderHero(); renderDetail(); showTab("today"); }
+        // After the official call, a run is kept as a re-run beside it (never replaces it).
+        const rr = S.reruns && S.reruns[task], fresh = rr && new Date(rr.created).getTime() > started - 30000;
+        const c = fresh ? rr : S.calls[task];
+        toast(SHORT[task] ? `${SHORT[task]}${fresh ? " re-run" : ""}: ${c ? c.lean.toUpperCase() : "updated"}`
+                            + (fresh ? " · not graded; the official call stays" : c && c.payload.writeup_pending ? " · AI write-up follows shortly" : "")
+                          : "Updated");
+        // Pick up the AI write-up when the second pass publishes it.
+        [45000, 90000, 150000].forEach(ms => setTimeout(load, ms));
+        return;
+      }
+      await new Promise(res => setTimeout(res, STATE_URL ? 4000 : 6000));
+    }
+    toast("Still running. It will appear on the next refresh.");
+  } catch (e) {
+    toast("Couldn't start the run: " + e.message);
+  } finally {
+    running = false;
+    if (btn) { btn.disabled = false; btn.textContent = label; }
+  }
+}
+let toastT;
+function toast(msg) { const t = $("toast"); t.textContent = msg; t.classList.add("show"); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove("show"), 3500); }
+setInterval(tick, 15000);
+
+document.querySelectorAll("[data-run]").forEach(b => b.onclick = async () => {
+  if (STATIC) return runRemote(b.dataset.run, b);
+  b.disabled = true; const t = b.textContent; b.textContent = "Working…";
+  try { const r = await (await fetch("/api/run/" + b.dataset.run, {method: "POST"})).json(); toast(`${SHORT[b.dataset.run]}: ${r.lean} (${r.day})`); sel = b.dataset.run; await load(); }
+  catch (e) { toast("Failed: " + e.message); }
+  b.disabled = false; b.textContent = t;
+});
+$("refnews").onclick = async e => {
+  if (STATIC) return runRemote("news", e.target);
+  const b = e.target; b.disabled = true;
+  const r = await (await fetch("/api/refresh-news", {method: "POST"})).json();
+  toast(r.source === "ai" ? "News re-scored by " + r.provider : "AI unavailable: " + (r.error || "no API key"));
+  b.disabled = false; load();
+};
+$("export").onclick = () => exportCSV();
+$("pine").onclick = async () => {
+  let text;
+  if (STATIC) { text = S && S.pine; }
+  else { const r = await fetch("/api/pine"); text = r.ok ? await r.text() : null; }
+  if (!text) return toast("Levels unavailable");
+  await navigator.clipboard.writeText(text);
+  toast("Pine script copied. In TradingView: Pine Editor → paste → Add to chart");
+};
+load();
+// Refresh while visible (local: every minute; GitHub: every 5 min, data is republished every 15);
+// refresh at once when the app comes back to the foreground.
+setInterval(() => { if (document.visibilityState === "visible") load(); }, STATIC ? 300000 : 60000);
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") load(); });
+if (STATIC && !RUN_URL) {
+  document.querySelectorAll("[data-run]").forEach(b => b.textContent += " ↗");
+  $("refnews").textContent = "Refresh news ↗";
+}
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
+</script>
+</body>
+</html>
